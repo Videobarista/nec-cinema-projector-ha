@@ -59,7 +59,12 @@ Built from *Control Commands for Cinema Projector Series 2*, rev. 15.0 (document
 | Control port | `binary_sensor` | Whether the projector answers |
 
 Lamp status is read from the projector, never assumed. If the head is unreachable the media player
-reports **off**, the control port sensor goes off, and the other entities go unavailable.
+reports **off**, the control port sensor goes off, and the other entities go unavailable. A head
+that is busy, while warming up for instance, sometimes misses one answer; a single missed poll
+keeps the last state, so the projector only shows as off after two missed polls in a row.
+
+When Home Assistant stops, the integration stops polling and closes its connection to the
+projector.
 
 A projector switched off at the mains does not block Home Assistant either. The integration
 remembers what the projector reported the last time it answered: model, serial number, inputs,

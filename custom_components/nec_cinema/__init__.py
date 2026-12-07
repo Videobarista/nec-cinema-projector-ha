@@ -7,8 +7,8 @@ import logging
 import voluptuous as vol
 
 from homeassistant.components.media_player import DOMAIN as MEDIA_PLAYER_DOMAIN
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv, entity_registry as er, service
 from homeassistant.helpers.typing import ConfigType
@@ -101,6 +101,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecCinemaConfigEntry) ->
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
+
+    async def _async_close_on_stop(_event: Event) -> None:
+        """Stop polling and close the connection when Home Assistant stops.
+
+        Home Assistant does not unload config entries when it stops, so
+        without this the socket would only go away with the process. A
+        command sent while stopping, by an automation for instance, still
+        works: it opens a new connection.
+        """
+        await coordinator.async_shutdown()
+        await coordinator.client.close()
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _async_close_on_stop))
     return True
 
 

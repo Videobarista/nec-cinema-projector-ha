@@ -15,7 +15,7 @@ from custom_components.nec_cinema.coordinator import MAX_THERMAL_SENSORS, clean_
 from custom_components.nec_cinema.diagnostics import async_get_config_entry_diagnostics
 from custom_components.nec_cinema.select import MAX_MACRO_LABEL, parse_macros
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -117,9 +117,17 @@ async def test_offline_setup_from_memory(
 async def test_goes_offline_while_running(
     hass: HomeAssistant, projector: FakeProjector, mock_config_entry: MockConfigEntry
 ) -> None:
-    """Losing the projector shows it as off instead of failing."""
+    """Losing the projector shows it as off instead of failing.
+
+    The first missed poll keeps the last state; the second one in a row
+    shows the projector as off.
+    """
     await _setup(hass, mock_config_entry)
     projector.online = False
+    await mock_config_entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert _state(hass, "media_player", "projector") == STATE_ON
+
     await mock_config_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
 
@@ -332,11 +340,74 @@ async def test_slow_projector_shows_as_off(
     projector.running_status = never
     with patch(f"{COORDINATOR}.POLL_TIMEOUT", 0.2):
         await mock_config_entry.runtime_data.async_refresh()
+        await mock_config_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
 
     assert mock_config_entry.state is ConfigEntryState.LOADED
     assert _state(hass, "media_player", "projector") == STATE_OFF
     assert _state(hass, "binary_sensor", "connectivity") == STATE_OFF
+
+
+async def test_one_missed_poll_keeps_the_last_state(
+    hass: HomeAssistant, projector: FakeProjector, mock_config_entry: MockConfigEntry
+) -> None:
+    """A single missed answer does not flip the projector to off.
+
+    An answer in between starts the count again, so only misses in a row
+    count.
+    """
+    await _setup(hass, mock_config_entry)
+    coordinator = mock_config_entry.runtime_data
+
+    projector.online = False
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert _state(hass, "media_player", "projector") == STATE_ON
+    assert _state(hass, "binary_sensor", "connectivity") == STATE_ON
+    assert _state(hass, "sensor", "process_status") == "running_light_on"
+
+    projector.online = True
+    await coordinator.async_refresh()
+    projector.online = False
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert _state(hass, "media_player", "projector") == STATE_ON
+
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert _state(hass, "media_player", "projector") == STATE_OFF
+    assert _state(hass, "binary_sensor", "connectivity") == STATE_OFF
+
+
+async def test_stop_closes_the_connection(
+    hass: HomeAssistant, projector: FakeProjector, mock_config_entry: MockConfigEntry
+) -> None:
+    """Stopping Home Assistant closes the connection without unloading the entry."""
+    await _setup(hass, mock_config_entry)
+    client = mock_config_entry.runtime_data.client
+
+    with patch.object(client, "close", AsyncMock()) as close:
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+        await hass.async_block_till_done()
+
+    close.assert_awaited_once()
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+
+
+async def test_stop_listener_removed_on_unload(
+    hass: HomeAssistant, projector: FakeProjector, mock_config_entry: MockConfigEntry
+) -> None:
+    """After an unload the stop event no longer touches the old connection."""
+    await _setup(hass, mock_config_entry)
+    client = mock_config_entry.runtime_data.client
+    assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    with patch.object(client, "close", AsyncMock()) as close:
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+        await hass.async_block_till_done()
+
+    close.assert_not_awaited()
 
 
 async def test_slow_housekeeping_keeps_the_projector_on(

@@ -111,6 +111,11 @@ PROBE_TIMEOUT = 90
 # pressing buttons in a loop does not flood the projector with status requests.
 REFRESH_COOLDOWN = 1.0
 
+# Polls in a row a running projector may miss before it is shown as off. A
+# head that is busy, while warming up for instance, now and then takes longer
+# than the read timeout to answer one status request.
+MISSED_POLLS_TOLERATED = 1
+
 LAMP_OUTPUT_KINDS = (None, "watt", "percent")
 
 
@@ -248,6 +253,7 @@ class NecCinemaCoordinator(DataUpdateCoordinator[ProjectorData]):
         self._device: dict[str, Any] | None = None
         self._needs_probe = False
         self._reachable: bool | None = None
+        self._missed_polls = 0
         self._skip_poll = False
         self._command_refresh_at = float("-inf")
         self._trailing_refresh: CALLBACK_TYPE | None = None
@@ -757,13 +763,25 @@ class NecCinemaCoordinator(DataUpdateCoordinator[ProjectorData]):
         try:
             await self._within(POLL_TIMEOUT, lambda: self._poll_fast(data), "status poll")
         except NecError as err:
+            previous = self.data
+            if (
+                self._reachable
+                and previous is not None
+                and previous.available
+                and self._missed_polls < MISSED_POLLS_TOLERATED
+            ):
+                # One missed answer from a head that was fine a moment ago is
+                # not a projector that went away: keep showing the last state.
+                self._missed_polls += 1
+                _LOGGER.debug("%s missed a poll, keeping its last state: %s", self.entry.title, err)
+                return previous
             if self._reachable is not False:
                 _LOGGER.info("%s is not reachable, showing it as off: %s", self.entry.title, err)
             self._reachable = False
-            previous = self.data
             data.last_seen = previous.last_seen if previous else None
             return data
 
+        self._missed_polls = 0
         recovered = self._reachable is False
         if recovered:
             _LOGGER.info("%s is reachable again", self.entry.title)
