@@ -1,14 +1,26 @@
 version: 2
 updates:
+  # One grouped pull request per quarter for all actions, so parts of one action
+  # (such as the CodeQL init and analyze steps) are always updated together.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "monthly"
+      interval: "quarterly"
     commit-message:
       prefix: "ci"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+  # Test and lint tools (pytest-homeassistant-custom-component, Ruff), also
+  # grouped into one pull request per quarter.
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
-      interval: "monthly"
+      interval: "quarterly"
     commit-message:
       prefix: "ci"
+    groups:
+      python:
+        patterns:
+          - "*"
