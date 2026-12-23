@@ -95,11 +95,20 @@ class NecClient:
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._lock = asyncio.Lock()
+        self._peer_address: str | None = None
 
     @property
     def connected(self) -> bool:
         """Whether a socket is currently open."""
         return self._writer is not None and not self._writer.is_closing()
+
+    @property
+    def peer_address(self) -> str | None:
+        """IP address of the projector as last connected, also for a host name.
+
+        Used to find the MAC address in the ARP cache; nothing is sent for it.
+        """
+        return self._peer_address
 
     async def close(self) -> None:
         """Close the connection, ignoring errors."""
@@ -135,6 +144,9 @@ class NecClient:
             raise NecConnectionError(
                 f"cannot connect to {self._host}:{self._port}: {self._reason(err)}"
             ) from err
+        peer = self._writer.get_extra_info("peername")
+        if isinstance(peer, tuple) and peer and isinstance(peer[0], str):
+            self._peer_address = peer[0]
 
     async def request(
         self,

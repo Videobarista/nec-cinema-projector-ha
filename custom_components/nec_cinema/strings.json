@@ -1,5 +1,6 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
         "title": "Sharp NEC cinema projector",
@@ -16,6 +17,10 @@
           "name": "Name for the device in Home Assistant. Left at the default, the model name is used.",
           "projector_id": "Projector ID set on the head. Leave at 0 unless several projectors share one control line."
         }
+      },
+      "discovery_confirm": {
+        "title": "Projector found on the network",
+        "description": "Add the {model} at {host}? Home Assistant found it on your network and it answers the cinema control protocol."
       }
     },
     "error": {
@@ -25,7 +30,9 @@
       "unknown": "Unexpected error. Check the Home Assistant log for details."
     },
     "abort": {
-      "already_configured": "This projector is already configured."
+      "already_configured": "This projector is already configured.",
+      "already_in_progress": "This projector is already being set up.",
+      "not_nec_projector": "The device does not answer the cinema control protocol, so it is not a Sharp NEC cinema projector head."
     }
   },
   "options": {

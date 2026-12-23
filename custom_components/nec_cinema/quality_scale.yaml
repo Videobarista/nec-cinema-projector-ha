@@ -40,3 +40,16 @@ rules:
       answered before is set up from what it reported then and shown as off; only one that
       has never answered keeps the entry waiting (ConfigEntryNotReady).
   unique-config-entry: done
+
+  # Beyond Bronze: Gold rules met so far, recorded for reference (no tier claimed).
+  discovery-update-info:
+    status: done
+    comment: >-
+      Home Assistant's network discovery recognises a projector that is set up by its MAC
+      address; one that got a new IP address from DHCP is followed once the head there
+      answers with the same serial number.
+  discovery:
+    status: todo
+    comment: >-
+      Projectors that are set up are recognised on the network. Offering new heads needs the
+      MAC address prefix of Sharp NEC cinema heads, which is still to be confirmed.

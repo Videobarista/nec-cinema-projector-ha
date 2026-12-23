@@ -6,15 +6,15 @@ from dataclasses import asdict
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
-from homeassistant.const import CONF_HOST
+from homeassistant.const import CONF_HOST, CONF_MAC
 from homeassistant.core import HomeAssistant
 
 from .coordinator import NecCinemaConfigEntry
 
-# A diagnostics file is made to be attached to a public issue. The address
-# and the serial number identify the installation and are not needed to find
-# a fault, so they never leave Home Assistant.
-TO_REDACT = {CONF_HOST, "serial"}
+# A diagnostics file is made to be attached to a public issue. The address,
+# the MAC address and the serial number identify the installation and are not
+# needed to find a fault, so they never leave Home Assistant.
+TO_REDACT = {CONF_HOST, CONF_MAC, "serial"}
 
 
 async def async_get_config_entry_diagnostics(

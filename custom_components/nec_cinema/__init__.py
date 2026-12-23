@@ -3,19 +3,26 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.components.media_player import DOMAIN as MEDIA_PLAYER_DOMAIN
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
-from homeassistant.core import Event, HomeAssistant
+from homeassistant.const import CONF_MAC, EVENT_HOMEASSISTANT_STOP, Platform
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import config_validation as cv, entity_registry as er, service
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry as dr,
+    entity_registry as er,
+    service,
+)
 from homeassistant.helpers.typing import ConfigType
 
 from .client import NecError
 from .const import DOMAIN, LENS_AXES
 from .coordinator import NecCinemaConfigEntry, NecCinemaCoordinator
+from .mac_address import lookup_mac_address
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -99,8 +106,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecCinemaConfigEntry) ->
     _remove_retired_entities(hass, coordinator)
 
     entry.runtime_data = coordinator
+    coordinator.settings = _settings(entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(async_reload_entry))
+    entry.async_on_unload(entry.add_update_listener(async_update_listener))
+    async_link_mac_address(hass, entry)
+    _async_learn_mac_address(hass, entry)
 
     async def _async_close_on_stop(_event: Event) -> None:
         """Stop polling and close the connection when Home Assistant stops.
@@ -166,6 +176,93 @@ async def async_unload_entry(hass: HomeAssistant, entry: NecCinemaConfigEntry) -
     return unloaded
 
 
-async def async_reload_entry(hass: HomeAssistant, entry: NecCinemaConfigEntry) -> None:
-    """Reload the entry when its options change."""
-    await hass.config_entries.async_reload(entry.entry_id)
+def _settings(entry: NecCinemaConfigEntry) -> dict[str, Any]:
+    """Return what the entry runs with; a MAC address learned later is not part of it.
+
+    The title is included, as the device takes its name from it.
+    """
+    data = {key: value for key, value in entry.data.items() if key != CONF_MAC}
+    return {"title": entry.title, "data": data, "options": dict(entry.options)}
+
+
+async def async_update_listener(hass: HomeAssistant, entry: NecCinemaConfigEntry) -> None:
+    """Reload the entry when its settings change.
+
+    A MAC address found on the network changes no setting, so it is only added
+    to the device page, without a reload.
+    """
+    if _settings(entry) != entry.runtime_data.settings:
+        await hass.config_entries.async_reload(entry.entry_id)
+        return
+    async_link_mac_address(hass, entry)
+
+
+@callback
+def async_link_mac_address(hass: HomeAssistant, entry: NecCinemaConfigEntry) -> None:
+    """Show the projector's MAC address on its device page, once it is known.
+
+    It also lets Home Assistant's network discovery recognise the projector
+    when it gets a new IP address. A MAC address that another integration (a
+    router, for instance) already registered on a device of its own cannot be
+    added; the device then shows no MAC address and nothing else changes.
+    """
+    mac = entry.data.get(CONF_MAC)
+    if not mac:
+        return
+    identifier = (DOMAIN, entry.runtime_data.device_identifier)
+    registry = dr.async_get(hass)
+    device = next(
+        (
+            device
+            for device in dr.async_entries_for_config_entry(registry, entry.entry_id)
+            if identifier in device.identifiers
+        ),
+        None,
+    )
+    connection = (dr.CONNECTION_NETWORK_MAC, mac)
+    if device is None or connection in device.connections:
+        return
+    try:
+        registry.async_update_device(
+            device.id, new_connections=set(device.connections) | {connection}
+        )
+    except dr.DeviceConnectionCollisionError:
+        # The error names the other device and the address; neither belongs in
+        # a log that may end up in a public issue.
+        _LOGGER.info(
+            "The MAC address of %s is already registered to another device in Home "
+            "Assistant, so it is not shown on the projector's device page",
+            entry.title,
+        )
+
+
+@callback
+def _async_learn_mac_address(hass: HomeAssistant, entry: NecCinemaConfigEntry) -> None:
+    """Look the MAC address up in the ARP cache once the projector has answered.
+
+    One lookup per start, and only while no MAC address is known. The address is
+    stored in the entry, which the update listener adds to the device page.
+    """
+    if entry.data.get(CONF_MAC):
+        return
+    coordinator = entry.runtime_data
+    started = False
+
+    async def _async_lookup(address: str) -> None:
+        mac = await hass.async_add_executor_job(lookup_mac_address, address)
+        if mac is None:
+            _LOGGER.debug("No MAC address for %s in the ARP cache", entry.title)
+            return
+        hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_MAC: mac})
+
+    @callback
+    def _async_check() -> None:
+        nonlocal started
+        address = coordinator.client.peer_address
+        if started or address is None or not coordinator.data or not coordinator.data.available:
+            return
+        started = True
+        entry.async_create_background_task(hass, _async_lookup(address), f"{DOMAIN} MAC lookup")
+
+    entry.async_on_unload(coordinator.async_add_listener(_async_check))
+    _async_check()

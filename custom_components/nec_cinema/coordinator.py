@@ -212,6 +212,8 @@ class NecCinemaCoordinator(DataUpdateCoordinator[ProjectorData]):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         """Initialise the coordinator."""
         self.entry = entry
+        # What the entry was set up with; see async_update_listener.
+        self.settings: dict[str, Any] = {}
         scan_interval = entry.options.get("scan_interval", DEFAULT_SCAN_INTERVAL)
         super().__init__(
             hass,

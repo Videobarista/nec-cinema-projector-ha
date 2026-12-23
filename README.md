@@ -6,6 +6,8 @@
 [![HACS](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/hacs.yml/badge.svg?branch=main)](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/hacs.yml)
 [![CodeQL](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/codeql.yml)
 [![Tests](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/tests.yml)
+[![Local only](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/local-only.yml/badge.svg?branch=main)](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/local-only.yml)
+[![IoT class](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FVideobarista%2Fnec-cinema-projector-ha%2Fmain%2Fcustom_components%2Fnec_cinema%2Fmanifest.json&query=%24.iot_class&label=IoT%20class&color=41BDF5)](#local-only)
 [![Quality scale: Bronze (aligned)](https://img.shields.io/badge/quality%20scale-bronze%20(aligned)-cd7f32.svg)](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -106,6 +108,24 @@ data:
 
 In the integration options you can set the polling interval and, if you want, pre-fill or override
 macro names — see below.
+
+### Found on the network
+
+Once a projector is set up, Home Assistant knows it by its MAC address:
+
+- The MAC address shows on the device page (**Connections**). The integration reads it from the
+  ARP cache of the Home Assistant host after the projector has answered; nothing is sent for it.
+  That only works when Home Assistant and the projector are in the same network segment. In
+  another VLAN or subnet, Home Assistant's own network discovery can still report it, for
+  instance through a router integration.
+- A projector that gets its address from DHCP and receives a new one is followed: Home
+  Assistant's network discovery sees the known MAC address at the new address, the integration
+  checks that the head there answers with the same serial number, and moves the entry to it.
+  A projector set up by host name is left alone.
+
+New projectors are not offered automatically yet: that needs the MAC address prefix Sharp NEC uses
+for its cinema heads, which still has to be confirmed. Add a new projector by its IP address; from
+then on it is recognised.
 
 ### Manual
 
@@ -285,7 +305,8 @@ document, so the right ones are used without guessing:
 ## Known limitations
 
 - Some heads accept only one control connection at a time on port 43728. If a TMS or the NEC service
-  software holds that session, the integration cannot connect until it is released.
+  software holds that session, the integration cannot connect until it is released. A projector
+  found on the network is then not offered either; add it by its IP address.
 - The title list cannot be enumerated, only the current title is readable. Hence the macro naming
   in the options instead of a full list.
 - While the head is igniting, cooling or switching, it refuses commands with a NAK that clears by
@@ -321,14 +342,35 @@ setup:
 
 What the integration does on its side:
 
-- It opens no ports, webhooks or listeners; it only connects out to the projector.
+- It opens no ports, webhooks or listeners; it only connects out to the projector. Discovery is
+  done by Home Assistant itself; a device it reports is only contacted on the control port, to
+  check that it is a projector, before it is offered.
 - It uses one connection and sends one request at a time. Commands in quick succession share one
   status refresh, and an unreachable projector is tried once per polling interval.
 - Everything the projector sends is checked before use: frame length and checksum, a time limit
   per request and per poll, names cut to 64 characters, at most 32 thermal sensors.
-- Diagnostics leave out the IP address and the serial number, and the debug log does not show
-  the answer that carries the serial number.
+- Diagnostics leave out the IP address, the MAC address and the serial number, and the debug log
+  does not show the answer that carries the serial number.
 - Every Home Assistant user, admin or not, can operate the projector. Limit who has an account.
+
+### Local only
+
+The integration only talks to your projector, never to the internet or any other service. Two
+automated checks back the **Local only** badge:
+
+- `scripts/check_local_only.py` (the badge's workflow) reads the manifest and the code: local IoT
+  class, no cloud or webhook, no extra Python packages, no listeners or webhooks, no HTTP client,
+  connections only from `client.py`, and no hard-coded internet addresses. Every address comes
+  from your configuration or from Home Assistant's discovery on your own network.
+- The tests record every connection the integration tries to open during the config flow,
+  setup, polling, a command and discovery, and check that all of them go to the configured
+  projector or the discovered device. Real network access is blocked in the tests.
+
+The **IoT class** badge shows the class declared in the manifest (`local_polling`: the integration
+asks the projector for its status over the local network).
+
+This covers the integration itself; what Home Assistant does (for example its optional analytics)
+is up to your Home Assistant settings.
 
 ## Quality scale
 
@@ -342,6 +384,11 @@ One rule is deliberately not followed: *test-before-setup* asks an integration t
 setup while the device does not answer. A cinema projector switched off at the mains is a normal
 state, so a projector that answered before is set up from what it reported then and shown as off
 instead (see [What you get](#what-you-get)).
+
+Beyond Bronze, the Gold rule *discovery-update-info* is met as well: a projector that is set up
+is recognised on the network and follows a new IP address (see
+[Found on the network](#found-on-the-network)). Offering new heads (*discovery*) waits for the
+MAC address prefix of Sharp NEC cinema heads to be confirmed.
 
 ## Development
 

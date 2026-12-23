@@ -1,5 +1,6 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
         "title": "Sharp NEC cinemaprojector",
@@ -16,6 +17,10 @@
           "name": "Naam voor het apparaat in Home Assistant. Laat je de standaard staan, dan wordt de modelnaam gebruikt.",
           "projector_id": "Projector-ID dat op de kop is ingesteld. Laat op 0 tenzij meerdere projectoren één besturingslijn delen."
         }
+      },
+      "discovery_confirm": {
+        "title": "Projector gevonden op het netwerk",
+        "description": "{model} op {host} toevoegen? Home Assistant heeft hem op je netwerk gevonden en hij antwoordt op het cinema-besturingsprotocol."
       }
     },
     "error": {
@@ -25,7 +30,9 @@
       "unknown": "Onverwachte fout. Kijk in het Home Assistant-log voor details."
     },
     "abort": {
-      "already_configured": "Deze projector is al ingesteld."
+      "already_configured": "Deze projector is al ingesteld.",
+      "already_in_progress": "Deze projector wordt al ingesteld.",
+      "not_nec_projector": "Het apparaat antwoordt niet op het cinema-besturingsprotocol, dus het is geen Sharp NEC-cinemaprojectorkop."
     }
   },
   "options": {

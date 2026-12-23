@@ -33,7 +33,11 @@ can control the projector with or without this integration. See
 - The projector is not flooded: one connection, one request at a time,
   commands in a burst share one status refresh, and an unreachable projector
   is retried once per polling interval.
-- Diagnostics redact the IP address and the serial number.
+- Diagnostics redact the IP address, the MAC address and the serial number.
+- Discovery is done by Home Assistant itself. A device it reports is only
+  contacted on the control port, to check that it is a projector, and a
+  configured projector only follows a new IP address when the head there
+  answers with the same serial number.
 
 ### Ports the projector exposes
 

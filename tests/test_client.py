@@ -153,3 +153,13 @@ async def test_frames_of_another_request_are_skipped() -> None:
         with pytest.raises(NecError, match="no matching response"):
             await NecProjector(client).model_name()
         writer.close.assert_called_once()
+
+
+async def test_peer_address_is_remembered() -> None:
+    """The IP address the connection went to is kept, to find the MAC address."""
+    with _link() as (client, reader, writer):
+        writer.get_extra_info.return_value = (HOST, PORT)
+        assert client.peer_address is None
+        reader.feed_data(_frame(0x20, 0x85, b"NC-Series\x00"))
+        assert await NecProjector(client).model_name() == "NC-Series"
+        assert client.peer_address == HOST
