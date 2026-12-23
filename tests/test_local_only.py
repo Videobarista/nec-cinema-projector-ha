@@ -3,7 +3,8 @@
 The runtime half of the "Local only" badge: every TCP connection the
 integration tries to open during the config flow, setup, polling, a command
 and network discovery is recorded. All of them must go to the address and
-port entered in the config flow, or to the discovered device being checked.
+port entered in the config flow, to the discovered device being checked or,
+while searching for a projector to add, to Home Assistant's own network.
 No projector answers in these tests, so nothing else is needed to make them
 run; real network access is blocked in the tests anyway. The static half is
 scripts/check_local_only.py, which is tested here as well.
@@ -11,18 +12,20 @@ scripts/check_local_only.py, which is tested here as well.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 import importlib.util
 import json
 from pathlib import Path
 import shutil
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.nec_cinema.const import DEFAULT_PORT, DOMAIN
+from custom_components.nec_cinema.search import async_find_nec_devices
 from homeassistant.config_entries import SOURCE_DHCP, SOURCE_USER, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -101,6 +104,31 @@ async def test_all_traffic_goes_to_the_projector(hass: HomeAssistant) -> None:
         )
         assert result["type"] is FlowResultType.ABORT
         assert set(recorder.targets) == {(DISCOVERED_HOST, DEFAULT_PORT)}
+
+
+async def test_search_stays_in_the_own_network(hass: HomeAssistant) -> None:
+    """Opening "Add integration" only reaches out to Home Assistant's own network."""
+    recorder = _Recorder()
+    adapters = [
+        {"enabled": True, "ipv4": [{"address": "192.168.7.1", "network_prefix": 29}]},
+        {"enabled": True, "ipv4": [{"address": "8.8.8.8", "network_prefix": 24}]},
+    ]
+    with (
+        patch.object(asyncio, "open_connection", recorder),
+        patch(
+            "custom_components.nec_cinema.config_flow.async_find_nec_devices",
+            async_find_nec_devices,
+        ),
+        patch(
+            "homeassistant.components.network.async_get_adapters",
+            AsyncMock(return_value=adapters),
+        ),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_USER}
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert sorted(recorder.targets) == [(f"192.168.7.{i}", 9) for i in range(2, 7)]
 
 
 def test_static_check_passes() -> None:

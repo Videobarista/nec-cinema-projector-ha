@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import logging
 import re
-from typing import Any
+from typing import Any, NamedTuple
 
 import voluptuous as vol
 
+from homeassistant.components import network
 from homeassistant.config_entries import (
     SOURCE_IGNORE,
     ConfigEntry,
@@ -19,6 +21,12 @@ from homeassistant.config_entries import (
 from homeassistant.const import CONF_HOST, CONF_MAC, CONF_NAME, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 
 from .client import NecClient, NecConnectionError, NecError, NecNakError, NecProjector
@@ -32,8 +40,15 @@ from .const import (
     MIN_SCAN_INTERVAL,
 )
 from .coordinator import resolve_model
+from .search import async_find_nec_devices
 
 _LOGGER = logging.getLogger(__name__)
+
+# Longest the search for projectors may keep the form waiting, and longest one
+# device gets to answer. A head that is busy warming up takes some seconds; one
+# that does not make it can still be added by its address.
+SEARCH_TIMEOUT = 20.0
+SEARCH_PROBE_TIMEOUT = 8.0
 
 # Longest text accepted for the hand written preset names in the options.
 MAX_MACROS_LENGTH = 2000
@@ -64,18 +79,43 @@ def clean_host(value: str) -> str | None:
     return host
 
 
-USER_SCHEMA = vol.Schema(
-    {
-        vol.Required(CONF_HOST): str,
-        vol.Optional(CONF_PORT, default=DEFAULT_PORT): vol.All(
-            vol.Coerce(int), vol.Range(min=1, max=65535)
-        ),
-        vol.Optional(CONF_NAME, default=DEFAULT_NAME): str,
-        vol.Optional(CONF_PROJECTOR_ID, default=0): vol.All(
-            vol.Coerce(int), vol.Range(min=0, max=255)
-        ),
-    }
-)
+class FoundProjector(NamedTuple):
+    """A projector the search found on Home Assistant's own network."""
+
+    model: str
+    mac: str
+
+
+def _user_schema(found: dict[str, FoundProjector]) -> vol.Schema:
+    """Return the form for adding a projector.
+
+    Without anything found the address is a plain text field. Otherwise it is a
+    list of what was found, in which another address can still be typed.
+    """
+    host_field: Any = str
+    if found:
+        host_field = SelectSelector(
+            SelectSelectorConfig(
+                options=[
+                    SelectOptionDict(value=host, label=f"{projector.model} - {host}")
+                    for host, projector in found.items()
+                ],
+                custom_value=True,
+                mode=SelectSelectorMode.DROPDOWN,
+            )
+        )
+    return vol.Schema(
+        {
+            vol.Required(CONF_HOST): host_field,
+            vol.Optional(CONF_PORT, default=DEFAULT_PORT): vol.All(
+                vol.Coerce(int), vol.Range(min=1, max=65535)
+            ),
+            vol.Optional(CONF_NAME, default=DEFAULT_NAME): str,
+            vol.Optional(CONF_PROJECTOR_ID, default=0): vol.All(
+                vol.Coerce(int), vol.Range(min=0, max=255)
+            ),
+        }
+    )
 
 
 async def _probe(host: str, port: int, projector_id: int) -> tuple[str | None, str | None]:
@@ -119,13 +159,17 @@ class NecCinemaConfigFlow(ConfigFlow, domain=DOMAIN):
         """Initialise the flow."""
         self._discovered: dict[str, Any] = {}
         self._discovered_model = DEFAULT_NAME
+        # What the search found, by IP address.
+        self._found: dict[str, FoundProjector] = {}
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for the address of the projector."""
+        """Let the user pick a projector found on the network, or type its address."""
         errors: dict[str, str] = {}
-        if user_input is not None:
+        if user_input is None:
+            self._found = await self._async_search()
+        else:
             host = clean_host(user_input[CONF_HOST])
             if host is None:
                 errors[CONF_HOST] = "invalid_host"
@@ -154,11 +198,84 @@ class NecCinemaConfigFlow(ConfigFlow, domain=DOMAIN):
                     title = user_input[CONF_NAME]
                     if title == DEFAULT_NAME and model:
                         title = model
+                    if (found := self._found.get(host)) is not None:
+                        # Lets Home Assistant recognise it from now on.
+                        user_input[CONF_MAC] = found.mac
                     return self.async_create_entry(title=title, data=user_input)
 
-        # Keep what was typed when the form comes back with an error.
-        schema = self.add_suggested_values_to_schema(USER_SCHEMA, user_input)
-        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+        # Keep what was typed when the form comes back with an error; until
+        # then the first projector found is filled in.
+        suggested = user_input
+        if suggested is None and self._found:
+            suggested = {CONF_HOST: next(iter(self._found))}
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(_user_schema(self._found), suggested),
+            errors=errors,
+            description_placeholders={"found": str(len(self._found))},
+        )
+
+    async def _async_search(self) -> dict[str, FoundProjector]:
+        """Search Home Assistant's own network for projectors, without ever failing.
+
+        The search is a convenience: whatever goes wrong with it, the form has
+        to come up so that the projector can be added by its address.
+        """
+        try:
+            async with asyncio.timeout(SEARCH_TIMEOUT):
+                return await self._async_find_projectors()
+        except TimeoutError:
+            _LOGGER.debug("the search for projectors took too long, going on without it")
+        except Exception:
+            _LOGGER.warning(
+                "The search for projectors failed; a projector can still be added by its address",
+                exc_info=True,
+            )
+        return {}
+
+    async def _async_find_projectors(self) -> dict[str, FoundProjector]:
+        """Return the projectors on the network that are not set up yet, by IP address."""
+        interfaces = [
+            f"{address['address']}/{address['network_prefix']}"
+            for adapter in await network.async_get_adapters(self.hass)
+            if adapter["enabled"]
+            for address in adapter["ipv4"]
+        ]
+        # Projectors that are set up are left out before anything is sent to
+        # them: some heads accept only one control connection at a time.
+        entries = self._async_current_entries(include_ignore=False)
+        known = {entry.data.get(CONF_HOST) for entry in entries}
+        known |= {entry.data.get(CONF_MAC) for entry in entries}
+        serials = {entry.unique_id for entry in entries}
+        candidates = {
+            host: mac
+            for host, mac in (await async_find_nec_devices(interfaces)).items()
+            if host not in known and mac not in known
+        }
+
+        async def _async_identify(host: str, mac: str) -> FoundProjector | None:
+            """Return the projector at this address, or None if it is not a new one."""
+            try:
+                async with asyncio.timeout(SEARCH_PROBE_TIMEOUT):
+                    model, serial = await _probe(host, DEFAULT_PORT, 0)
+            except (NecError, TimeoutError) as err:
+                _LOGGER.debug("NEC device that does not answer as a projector: %r", err)
+                return None
+            except Exception:
+                _LOGGER.exception("unexpected error while contacting a device that was found")
+                return None
+            if serial is not None and serial in serials:
+                return None
+            return FoundProjector(model or DEFAULT_NAME, mac)
+
+        projectors = await asyncio.gather(
+            *(_async_identify(host, mac) for host, mac in candidates.items())
+        )
+        return {
+            host: projector
+            for host, projector in zip(candidates, projectors, strict=True)
+            if projector is not None
+        }
 
     async def async_step_dhcp(self, discovery_info: DhcpServiceInfo) -> ConfigFlowResult:
         """Handle a device Home Assistant saw on the network.

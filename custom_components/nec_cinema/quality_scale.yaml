@@ -52,4 +52,6 @@ rules:
     status: done
     comment: >-
       DHCP discovery on the MAC address prefix of the heads (00:3A:9D, confirmed on an
-      NC1200C). A device is only offered after it answers the cinema control protocol.
+      NC1200C). A device is only offered after it answers the cinema control protocol. As
+      heads usually have a fixed IP address, which Home Assistant does not notice, the user
+      step also searches Home Assistant's own network.

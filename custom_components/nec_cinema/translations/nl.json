@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Sharp NEC cinemaprojector",
-        "description": "Vul het IP-adres van de projectorkop in. Het cinema-besturingsprotocol gebruikt TCP-poort 43728. Laat de projector-ID op 0 staan, tenzij je meerdere projectoren op één besturingslijn aanspreekt.",
+        "description": "Projectoren gevonden op je netwerk: {found}. Staat de jouwe er niet bij, typ dan zelf het IP-adres van de projectorkop. Het cinema-besturingsprotocol gebruikt TCP-poort 43728. Laat de projector-ID op 0 staan, tenzij je meerdere projectoren op één besturingslijn aanspreekt.",
         "data": {
           "host": "IP-adres",
           "port": "Poort",

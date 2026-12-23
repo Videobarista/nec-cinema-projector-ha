@@ -7,7 +7,7 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.nec_cinema.client import NecConnectionError, NecNakError
 from custom_components.nec_cinema.const import CONF_PROJECTOR_ID, DOMAIN
@@ -279,6 +279,19 @@ def no_refresh_cooldown() -> Generator[None]:
     """
     with patch("custom_components.nec_cinema.coordinator.REFRESH_COOLDOWN", 0):
         yield
+
+
+@pytest.fixture(autouse=True)
+def found_devices() -> Generator[AsyncMock]:
+    """Do not search the network of the computer that runs the tests.
+
+    Returns the mock, so a test can set what the search finds.
+    """
+    with patch(
+        "custom_components.nec_cinema.config_flow.async_find_nec_devices",
+        AsyncMock(return_value={}),
+    ) as search:
+        yield search
 
 
 @pytest.fixture

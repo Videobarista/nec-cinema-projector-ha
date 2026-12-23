@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Sharp NEC cinema projector",
-        "description": "Enter the IP address of the projector head. The cinema control protocol uses TCP port 43728. Leave the projector ID at 0 unless you address several projectors on one control line.",
+        "description": "Projectors found on your network: {found}. If yours is not listed, type the IP address of the projector head yourself. The cinema control protocol uses TCP port 43728. Leave the projector ID at 0 unless you address several projectors on one control line.",
         "data": {
           "host": "IP address",
           "port": "Port",

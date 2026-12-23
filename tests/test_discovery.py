@@ -5,10 +5,11 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.nec_cinema.client import NecConnectionError, NecNakError
 from custom_components.nec_cinema.const import CONF_PROJECTOR_ID, DEFAULT_NAME, DOMAIN
+from custom_components.nec_cinema.search import HEAD_MAC_PREFIX
 from homeassistant.config_entries import SOURCE_DHCP, SOURCE_IGNORE, SOURCE_USER
 from homeassistant.const import CONF_HOST, CONF_MAC, CONF_NAME, CONF_PORT
 from homeassistant.core import HomeAssistant
@@ -51,8 +52,8 @@ async def test_home_assistant_looks_for_the_heads(hass: HomeAssistant) -> None:
     matchers = [m for m in await async_get_dhcp(hass) if m["domain"] == DOMAIN]
     assert {"domain": DOMAIN, "macaddress": "003A9D*"} in matchers
     assert {"domain": DOMAIN, "registered_devices": True} in matchers
-    oui = MAC.replace(":", "").upper()[:6]
-    assert any(m.get("macaddress", "")[:6] == oui for m in matchers)
+    # The search when adding a projector looks for the same prefix.
+    assert HEAD_MAC_PREFIX.replace(":", "").upper() == "003A9D"
 
 
 def _count_probes(projector: FakeProjector) -> AsyncMock:

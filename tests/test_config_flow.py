@@ -5,7 +5,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.nec_cinema.client import NecConnectionError, NecError, NecNakError
 from custom_components.nec_cinema.const import CONF_MACROS, CONF_PROJECTOR_ID, DOMAIN

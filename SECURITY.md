@@ -34,10 +34,16 @@ can control the projector with or without this integration. See
   commands in a burst share one status refresh, and an unreachable projector
   is retried once per polling interval.
 - Diagnostics redact the IP address, the MAC address and the serial number.
-- Discovery is done by Home Assistant itself. A device it reports is only
-  contacted on the control port, to check that it is a projector, and a
-  configured projector only follows a new IP address when the head there
-  answers with the same serial number.
+- Discovery in the background is done by Home Assistant itself. A device it
+  reports is only contacted on the control port, to check that it is a
+  projector, and a configured projector only follows a new IP address when the
+  head there answers with the same serial number.
+- The search for projectors runs only while a user adds one, and stays in the
+  private IPv4 networks Home Assistant is part of: one connection attempt on
+  port 9 per address, at most 512 addresses, without sending data. Only devices
+  with the MAC address prefix of the heads are then contacted on the control
+  port. The search has a time limit and a failure never blocks adding a
+  projector by its address.
 
 ### Ports the projector exposes
 

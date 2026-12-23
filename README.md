@@ -103,21 +103,37 @@ data:
    HACS → Custom repositories → paste the repository URL, category **Integration**.
 2. Install, restart Home Assistant.
 3. Settings → Devices & services → Add integration → **Sharp NEC Cinema Projector**.
-4. Enter the IP address of the projector head. Port 43728 and projector ID 0 (broadcast) suit
-   virtually every single projector installation.
+4. Your projector is already in the list if it was found on the network: confirm it. If not, type
+   the IP address of the projector head. Port 43728 and projector ID 0 (broadcast) suit virtually
+   every single projector installation.
 
 In the integration options you can set the polling interval and, if you want, pre-fill or override
 macro names — see below.
 
 ### Found on the network
 
-Home Assistant offers a projector it finds on your network under **Settings → Devices & services
-→ Discovered**: confirm it and it is added, no address to type. It recognises the heads by the
-first part of their MAC address (`00:3A:9D`, registered to NEC Platforms). Sharp NEC uses that
-prefix for other products too, so a device is only offered after it answers the cinema control
-protocol on port 43728. Home Assistant finds devices from their DHCP requests, from router
-integrations and from its own scan of the local network, at startup and then every hour; a head
-with a fixed IP address in the same network segment is found as well.
+**When you add the integration**, it looks for projectors on Home Assistant's own network and puts
+the ones it finds in the list, by model and IP address. This also finds heads with a fixed IP
+address, and takes a few seconds. It works like this:
+
+- Every address in the network gets one connection attempt on port 9, which nothing uses. No data
+  is sent; it only makes the operating system look up the MAC address behind each address.
+- The heads are recognised by the first part of their MAC address (`00:3A:9D`, registered to NEC
+  Platforms). That prefix is used for other NEC products too, so a device is only listed after it
+  answers the cinema control protocol on port 43728.
+- The search only runs when you open the form, never in the background, and only in private IPv4
+  networks Home Assistant is part of. Of a network larger than 512 addresses, only the /24 that
+  Home Assistant itself is in is searched. A firewall with port scan detection may report it.
+- Projectors that are set up already are not contacted.
+
+**You can always type an address instead**, also when a list is shown. If the search finds nothing
+or fails, the form simply comes up without a list. A projector in another VLAN or subnet cannot
+be found this way: add it by its IP address.
+
+**In the background**, Home Assistant's own discovery can offer a new projector under **Settings →
+Devices & services → Discovered**. That depends on Home Assistant noticing the head by itself:
+from its DHCP request, through a router integration, or because it has a name in your local DNS.
+A head with a fixed IP address and no DNS name is not noticed; use the search above for those.
 
 Once a projector is set up, Home Assistant knows it by its own MAC address:
 
@@ -131,9 +147,9 @@ Once a projector is set up, Home Assistant knows it by its own MAC address:
   checks that the head there answers with the same serial number, and moves the entry to it.
   A projector set up by host name is left alone.
 
-The prefix was confirmed on an NC1200C. If your head is not offered while Home Assistant can reach
-it, it may use another prefix: add it by its IP address, and please open an issue with the first
-three pairs of its MAC address (shown on the device page under **Connections**).
+The prefix was confirmed on an NC1200C. If your head is not found while it is in the same network
+as Home Assistant, it may use another prefix: add it by its IP address, and please open an issue
+with the first three pairs of its MAC address (shown on the device page under **Connections**).
 
 ### Manual
 
@@ -313,8 +329,8 @@ document, so the right ones are used without guessing:
 ## Known limitations
 
 - Some heads accept only one control connection at a time on port 43728. If a TMS or the NEC service
-  software holds that session, the integration cannot connect until it is released. A projector
-  found on the network is then not offered either; add it by its IP address.
+  software holds that session, the integration cannot connect until it is released, and the
+  projector is not found on the network either.
 - The title list cannot be enumerated, only the current title is readable. Hence the macro naming
   in the options instead of a full list.
 - While the head is igniting, cooling or switching, it refuses commands with a NAK that clears by
@@ -350,9 +366,10 @@ setup:
 
 What the integration does on its side:
 
-- It opens no ports, webhooks or listeners; it only connects out to the projector. Discovery is
-  done by Home Assistant itself; a device it reports is only contacted on the control port, to
-  check that it is a projector, before it is offered.
+- It opens no ports, webhooks or listeners; it only connects out to the projector. Only while you
+  add a projector does it look around in Home Assistant's own private network (see
+  [Found on the network](#found-on-the-network)). A device found that way, or reported by Home
+  Assistant's discovery, is only contacted on the control port, to check that it is a projector.
 - It uses one connection and sends one request at a time. Commands in quick succession share one
   status refresh, and an unreachable projector is tried once per polling interval.
 - Everything the projector sends is checked before use: frame length and checksum, a time limit
@@ -363,16 +380,19 @@ What the integration does on its side:
 
 ### Local only
 
-The integration only talks to your projector, never to the internet or any other service. Two
-automated checks back the **Local only** badge:
+The integration only talks to your projector and, while you add one, looks for it in your own
+network. It never contacts the internet or any other service. Two automated checks back the
+**Local only** badge:
 
 - `scripts/check_local_only.py` (the badge's workflow) reads the manifest and the code: local IoT
   class, no cloud or webhook, no extra Python packages, no listeners or webhooks, no HTTP client,
-  connections only from `client.py`, and no hard-coded internet addresses. Every address comes
-  from your configuration or from Home Assistant's discovery on your own network.
-- The tests record every connection the integration tries to open during the config flow,
-  setup, polling, a command and discovery, and check that all of them go to the configured
-  projector or the discovered device. Real network access is blocked in the tests.
+  connections only from `client.py` (the projector) and `search.py` (your own network, while you
+  add a projector), and no hard-coded internet addresses. Every address comes from your
+  configuration, from Home Assistant's discovery or from Home Assistant's own private network.
+- The tests record every connection the integration tries to open during the config flow, the
+  search, setup, polling, a command and discovery, and check that all of them go to the configured
+  projector, the discovered device or, for the search, Home Assistant's own private network. Real
+  network access is blocked in the tests.
 
 The **IoT class** badge shows the class declared in the manifest (`local_polling`: the integration
 asks the projector for its status over the local network).
@@ -394,20 +414,18 @@ state, so a projector that answered before is set up from what it reported then 
 instead (see [What you get](#what-you-get)).
 
 Beyond Bronze, the Gold rules *discovery* and *discovery-update-info* are met as well: Home
-Assistant offers projectors it finds on the network, and one that is set up follows a new IP
+Assistant offers projectors it notices on the network, and one that is set up follows a new IP
 address (see [Found on the network](#found-on-the-network)).
 
 ## Development
 
-The tests use [pytest-homeassistant-custom-component](https://github.com/MatthewFlamm/pytest-homeassistant-custom-component)
+The tests use Home Assistant's own test package, [pytest-homeassistant](https://pypi.org/project/pytest-homeassistant/),
 and run on every push. To run them locally (Python 3.14):
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements_test.txt
-# Pin Home Assistant's own libraries to the versions of that release.
-pip install -r requirements_test.txt -c "$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).with_name("package_constraints.txt"))')"
 pytest
 ```
 
