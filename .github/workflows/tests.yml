@@ -23,15 +23,8 @@ jobs:
           cache: pip
           cache-dependency-path: requirements_test.txt
 
-      # The plugin pins a Home Assistant release, and that release ships the
-      # versions of its own libraries in package_constraints.txt. Installing a
-      # second time with those constraints keeps pip from picking newer ones
-      # that the test fixtures do not know (habluetooth 10, December 2026).
       - name: Install test dependencies
-        run: |
-          pip install -r requirements_test.txt
-          constraints="$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).with_name("package_constraints.txt"))')"
-          pip install -r requirements_test.txt -c "$constraints"
+        run: pip install -r requirements_test.txt
 
       - name: Run tests
         run: pytest --cov --cov-report=term-missing

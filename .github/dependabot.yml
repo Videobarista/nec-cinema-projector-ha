@@ -12,7 +12,7 @@ updates:
       github-actions:
         patterns:
           - "*"
-  # Test and lint tools (pytest-homeassistant-custom-component, Ruff), also
+  # Test and lint tools (Home Assistant, pytest-homeassistant, Ruff), also
   # grouped into one pull request per quarter.
   - package-ecosystem: "pip"
     directory: "/"
