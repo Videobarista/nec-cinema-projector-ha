@@ -164,9 +164,9 @@ class NecCinemaConfigFlow(ConfigFlow, domain=DOMAIN):
         """Handle a device Home Assistant saw on the network.
 
         It is either a projector that is set up already (Home Assistant matched
-        its MAC address) or a device with a Sharp NEC MAC address. Those are
-        also used for displays and business projectors, so a new device is only
-        offered when it answers the cinema control protocol.
+        its MAC address) or a device with the MAC address prefix of the heads.
+        NEC Platforms uses that prefix for other products too, so a new device
+        is only offered when it answers the cinema control protocol.
         """
         host = discovery_info.ip
         mac = dr.format_mac(discovery_info.macaddress)

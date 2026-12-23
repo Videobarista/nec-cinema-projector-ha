@@ -14,13 +14,15 @@ from homeassistant.const import CONF_HOST, CONF_MAC, CONF_NAME, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+from homeassistant.loader import async_get_dhcp
 
 from .conftest import ENTRY_DATA, HOST, PORT, SERIAL, FakeProjector
 
 pytestmark = pytest.mark.usefixtures("mock_setup_entry")
 
-# Made-up, locally administered MAC address and documentation IP addresses.
-MAC = "02:00:5e:10:20:30"
+# The MAC address prefix of the heads with a made-up rest, and documentation IP
+# addresses.
+MAC = "00:3a:9d:00:00:01"
 NEW_HOST = "192.0.2.20"
 OLD_HOST = "192.0.2.30"
 
@@ -42,6 +44,15 @@ def _entry(hass: HomeAssistant, **data: object) -> MockConfigEntry:
     )
     entry.add_to_hass(hass)
     return entry
+
+
+async def test_home_assistant_looks_for_the_heads(hass: HomeAssistant) -> None:
+    """The manifest asks Home Assistant for the NEC Platforms prefix and known devices."""
+    matchers = [m for m in await async_get_dhcp(hass) if m["domain"] == DOMAIN]
+    assert {"domain": DOMAIN, "macaddress": "003A9D*"} in matchers
+    assert {"domain": DOMAIN, "registered_devices": True} in matchers
+    oui = MAC.replace(":", "").upper()[:6]
+    assert any(m.get("macaddress", "")[:6] == oui for m in matchers)
 
 
 def _count_probes(projector: FakeProjector) -> AsyncMock:

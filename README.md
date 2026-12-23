@@ -111,7 +111,15 @@ macro names — see below.
 
 ### Found on the network
 
-Once a projector is set up, Home Assistant knows it by its MAC address:
+Home Assistant offers a projector it finds on your network under **Settings → Devices & services
+→ Discovered**: confirm it and it is added, no address to type. It recognises the heads by the
+first part of their MAC address (`00:3A:9D`, registered to NEC Platforms). Sharp NEC uses that
+prefix for other products too, so a device is only offered after it answers the cinema control
+protocol on port 43728. Home Assistant finds devices from their DHCP requests, from router
+integrations and from its own scan of the local network, at startup and then every hour; a head
+with a fixed IP address in the same network segment is found as well.
+
+Once a projector is set up, Home Assistant knows it by its own MAC address:
 
 - The MAC address shows on the device page (**Connections**). The integration reads it from the
   ARP cache of the Home Assistant host after the projector has answered; nothing is sent for it.
@@ -123,9 +131,9 @@ Once a projector is set up, Home Assistant knows it by its MAC address:
   checks that the head there answers with the same serial number, and moves the entry to it.
   A projector set up by host name is left alone.
 
-New projectors are not offered automatically yet: that needs the MAC address prefix Sharp NEC uses
-for its cinema heads, which still has to be confirmed. Add a new projector by its IP address; from
-then on it is recognised.
+The prefix was confirmed on an NC1200C. If your head is not offered while Home Assistant can reach
+it, it may use another prefix: add it by its IP address, and please open an issue with the first
+three pairs of its MAC address (shown on the device page under **Connections**).
 
 ### Manual
 
@@ -385,10 +393,9 @@ setup while the device does not answer. A cinema projector switched off at the m
 state, so a projector that answered before is set up from what it reported then and shown as off
 instead (see [What you get](#what-you-get)).
 
-Beyond Bronze, the Gold rule *discovery-update-info* is met as well: a projector that is set up
-is recognised on the network and follows a new IP address (see
-[Found on the network](#found-on-the-network)). Offering new heads (*discovery*) waits for the
-MAC address prefix of Sharp NEC cinema heads to be confirmed.
+Beyond Bronze, the Gold rules *discovery* and *discovery-update-info* are met as well: Home
+Assistant offers projectors it finds on the network, and one that is set up follows a new IP
+address (see [Found on the network](#found-on-the-network)).
 
 ## Development
 
@@ -399,6 +406,8 @@ and run on every push. To run them locally (Python 3.14):
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements_test.txt
+# Pin Home Assistant's own libraries to the versions of that release.
+pip install -r requirements_test.txt -c "$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).with_name("package_constraints.txt"))')"
 pytest
 ```
 
