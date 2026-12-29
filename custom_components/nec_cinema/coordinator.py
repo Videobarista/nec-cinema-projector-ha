@@ -1090,6 +1090,7 @@ class NecCinemaCoordinator(DataUpdateCoordinator[ProjectorData]):
                         "skipped",
                         f"{action}: not applied, the projector is shutting down{reason}",
                     )
+                    self.async_update_listeners()
                     return
                 if attempt == COMMAND_ATTEMPTS:
                     if action in DEFERRABLE_ACTIONS:
@@ -1104,6 +1105,7 @@ class NecCinemaCoordinator(DataUpdateCoordinator[ProjectorData]):
                             action,
                         )
                         self._record_error(action, "held", err)
+                        self.async_update_listeners()
                         return
                     self._record_error(action, "busy", err)
                     raise

@@ -5,12 +5,16 @@ from __future__ import annotations
 from homeassistant.components.select import SelectEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_MACROS, LAMP_MODE_CODES, LAMP_MODE_UNKNOWN, LAMP_MODES
+from .const import CONF_MACROS, DOMAIN, LAMP_MODE_CODES, LAMP_MODE_UNKNOWN, LAMP_MODES
 from .coordinator import NecCinemaConfigEntry, NecCinemaCoordinator
 from .entity import NecCinemaEntity
+
+# The coordinator polls; commands share one connection and the client sends
+# one request at a time, so Home Assistant need not limit them itself.
+PARALLEL_UPDATES = 0
 
 # Longest preset name taken from the options; longer ones are cut off.
 MAX_MACRO_LABEL = 64
@@ -93,7 +97,11 @@ class NecMacroSelect(NecCinemaEntity, SelectEntity):
         """Press the matching preset key."""
         number = next((key for key, label in self._macros.items() if label == option), None)
         if number is None:
-            raise HomeAssistantError(f"Unknown macro: {option}")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_macro",
+                translation_placeholders={"macro": option},
+            )
         await self.async_run_command("select_macro", number)
 
 
@@ -123,13 +131,25 @@ class NecLampModeSelect(NecCinemaEntity, SelectEntity):
         return None if mode == LAMP_MODE_UNKNOWN else mode
 
     async def async_select_option(self, option: str) -> None:
-        """Set the lamp mode, which the projector allows only with the lamp off."""
+        """Set the lamp mode, which the projector allows only with the lamp off.
+
+        Like any command put off by the state of the projector, a change it
+        would turn down is recorded in the Last command sensor, not raised.
+        """
         data = self.coordinator.data
         if data.light_on or data.process_status in LAMP_LIT_STATUSES:
             self.coordinator.record_refusal(
                 "set_lamp_mode",
                 "busy",
                 "set_lamp_mode: the lamp mode can only be changed while the lamp is off",
+            )
+            return
+        if data.lockout_remaining:
+            self.coordinator.record_refusal(
+                "set_lamp_mode",
+                "busy",
+                f"set_lamp_mode: the lamp may not be switched yet, "
+                f"{data.lockout_remaining} s to go",
             )
             return
         await self.async_run_command("set_lamp_mode", LAMP_MODE_CODES[option])

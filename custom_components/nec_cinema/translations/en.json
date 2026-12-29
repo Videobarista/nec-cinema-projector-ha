@@ -21,6 +21,20 @@
       "discovery_confirm": {
         "title": "Projector found on the network",
         "description": "Add the {model} at {host}? Home Assistant found it on your network and it answers the cinema control protocol."
+      },
+      "reconfigure": {
+        "title": "Change address",
+        "description": "Enter the new address of {name}. It is only saved once the projector head there answers with the same serial number, so all entities, their history and your automations stay.",
+        "data": {
+          "host": "IP address",
+          "port": "Port",
+          "projector_id": "Projector ID"
+        },
+        "data_description": {
+          "host": "IP address of the projector head on the control network. A fixed address or a DHCP reservation is recommended.",
+          "port": "TCP port of the cinema control protocol. Leave it at 43728 unless the projector was set to another port.",
+          "projector_id": "Projector ID set on the head. Leave at 0 unless several projectors share one control line."
+        }
       }
     },
     "error": {
@@ -32,7 +46,10 @@
     "abort": {
       "already_configured": "This projector is already configured.",
       "already_in_progress": "This projector is already being set up.",
-      "not_nec_projector": "The device does not answer the cinema control protocol, so it is not a Sharp NEC cinema projector head."
+      "no_serial": "This projector does not report a serial number, so a new address cannot be checked. Remove it and add it again at the new address.",
+      "not_nec_projector": "The device does not answer the cinema control protocol, so it is not a Sharp NEC cinema projector head.",
+      "reconfigure_successful": "The projector now uses the new address.",
+      "wrong_projector": "Another projector answers at that address: its serial number is not the one of this projector. Nothing was changed."
     }
   },
   "options": {
@@ -54,7 +71,11 @@
   "entity": {
     "binary_sensor": {
       "light_on": {
-        "name": "Light source lit"
+        "name": "Light source lit",
+        "state": {
+          "on": "Lit",
+          "off": "Off"
+        }
       },
       "problem": {
         "name": "Projector error"
@@ -69,10 +90,18 @@
         "name": "Control port"
       },
       "lamp1_on": {
-        "name": "Lamp 1 lit"
+        "name": "Lamp 1 lit",
+        "state": {
+          "on": "Lit",
+          "off": "Off"
+        }
       },
       "lamp2_on": {
-        "name": "Lamp 2 lit"
+        "name": "Lamp 2 lit",
+        "state": {
+          "on": "Lit",
+          "off": "Off"
+        }
       }
     },
     "cover": {
@@ -276,6 +305,29 @@
           "description": "Motor run time in seconds: 0.25, 0.5 or 1."
         }
       }
+    }
+  },
+  "exceptions": {
+    "not_reachable": {
+      "message": "{name} does not answer. Check that the projector is switched on and connected to the network."
+    },
+    "command_refused": {
+      "message": "{name} refused the command: {reason}."
+    },
+    "control_locked": {
+      "message": "{name} refused the command because manual control is locked, for instance by metadata or GPIO control. Waiting does not help; release the lock on the projector."
+    },
+    "command_failed": {
+      "message": "The command to {name} failed: {reason}."
+    },
+    "unknown_source": {
+      "message": "Unknown source: {source}. Choose one of the inputs installed in the projector."
+    },
+    "unknown_macro": {
+      "message": "Unknown macro: {macro}. Choose one of the preset keys the projector reported."
+    },
+    "never_reached": {
+      "message": "{name} has not answered yet ({reason}). Home Assistant keeps trying; the projector has to answer once before it can be set up."
     }
   }
 }

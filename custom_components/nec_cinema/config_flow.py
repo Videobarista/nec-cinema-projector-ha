@@ -141,6 +141,17 @@ async def _probe(host: str, port: int, projector_id: int) -> tuple[str | None, s
         await client.close()
 
 
+def _reconfigure_schema() -> vol.Schema:
+    """Return the form for moving a projector to another address."""
+    return vol.Schema(
+        {
+            vol.Required(CONF_HOST): str,
+            vol.Required(CONF_PORT): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+            vol.Required(CONF_PROJECTOR_ID): vol.All(vol.Coerce(int), vol.Range(min=0, max=255)),
+        }
+    )
+
+
 def _is_ip_address(host: str) -> bool:
     """Whether ``host`` is an IP address rather than a host name."""
     try:
@@ -342,6 +353,67 @@ class NecCinemaConfigFlow(ConfigFlow, domain=DOMAIN):
                 "model": self._discovered_model,
                 "host": self._discovered[CONF_HOST],
             },
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the address, port or projector ID of a projector that is set up.
+
+        The new address is only saved once the head there answers with the
+        serial number of this projector, so the entities, their history and
+        the automations that use them all stay. A projector that reports no
+        serial number cannot be checked that way and has to be added again.
+        """
+        entry = self._get_reconfigure_entry()
+        by_address = entry.unique_id == (
+            f"{entry.data[CONF_HOST]}:{entry.data.get(CONF_PORT, DEFAULT_PORT)}"
+        )
+        if by_address:
+            return self.async_abort(reason="no_serial")
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            host = clean_host(user_input[CONF_HOST])
+            if host is None:
+                errors[CONF_HOST] = "invalid_host"
+            else:
+                try:
+                    _model, serial = await _probe(
+                        host, user_input[CONF_PORT], user_input[CONF_PROJECTOR_ID]
+                    )
+                except NecNakError:
+                    errors["base"] = "refused"
+                except NecError:
+                    errors["base"] = "cannot_connect"
+                except Exception:
+                    _LOGGER.exception("unexpected error while contacting the projector")
+                    errors["base"] = "unknown"
+                else:
+                    if serial != entry.unique_id:
+                        return self.async_abort(reason="wrong_projector")
+                    # The update listener reloads the entry with the new address.
+                    self.hass.config_entries.async_update_entry(
+                        entry,
+                        data={
+                            **entry.data,
+                            CONF_HOST: host,
+                            CONF_PORT: user_input[CONF_PORT],
+                            CONF_PROJECTOR_ID: user_input[CONF_PROJECTOR_ID],
+                        },
+                    )
+                    return self.async_abort(reason="reconfigure_successful")
+
+        suggested = user_input or {
+            CONF_HOST: entry.data[CONF_HOST],
+            CONF_PORT: entry.data.get(CONF_PORT, DEFAULT_PORT),
+            CONF_PROJECTOR_ID: entry.data.get(CONF_PROJECTOR_ID, 0),
+        }
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(_reconfigure_schema(), suggested),
+            errors=errors,
+            description_placeholders={"name": entry.title},
         )
 
     @callback

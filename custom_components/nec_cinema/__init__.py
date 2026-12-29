@@ -99,7 +99,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecCinemaConfigEntry) ->
         await coordinator.async_probe()
     except NecError as err:
         await coordinator.client.close()
-        raise ConfigEntryNotReady(str(err)) from err
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN,
+            translation_key="never_reached",
+            translation_placeholders={"name": entry.title, "reason": str(err)},
+        ) from err
 
     await coordinator.async_config_entry_first_refresh()
     _remove_unsupported_lamp_sensors(hass, coordinator)

@@ -7,14 +7,40 @@ import logging
 from typing import Any
 
 from homeassistant.const import CONF_HOST
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .client import NecError
-from .const import DOMAIN
+from .client import NecConnectionError, NecError, NecLampLockoutError, NecLockedError, NecNakError
+from .const import DOMAIN, TRANSIENT_NAK_CODES
 from .coordinator import NecCinemaCoordinator
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def command_error(err: NecError, name: str) -> HomeAssistantError | None:
+    """Return the error to raise for a command that was not carried out, if any.
+
+    None means the projector put the command off because of what it is doing:
+    starting up, cooling, or the lamp switching lockout of a dual lamp head.
+    That is normal cinema operation and clears by itself, so it is not raised.
+    Everything else needs someone to look at it.
+    """
+    if isinstance(err, NecLampLockoutError):
+        return None
+    if isinstance(err, NecLockedError):
+        key, placeholders = "control_locked", {"name": name}
+    elif isinstance(err, NecNakError):
+        if err.code in TRANSIENT_NAK_CODES:
+            return None
+        key, placeholders = "command_refused", {"name": name, "reason": str(err)}
+    elif isinstance(err, NecConnectionError):
+        key, placeholders = "not_reachable", {"name": name}
+    else:
+        key, placeholders = "command_failed", {"name": name, "reason": str(err)}
+    return HomeAssistantError(
+        translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders
+    )
 
 
 class NecCinemaEntity(CoordinatorEntity[NecCinemaCoordinator]):
@@ -42,21 +68,27 @@ class NecCinemaEntity(CoordinatorEntity[NecCinemaCoordinator]):
         return super().available and self.coordinator.data.available
 
     async def async_run_command(self, action: str, *args: Any) -> None:
-        """Send a projector command; a refusal is recorded, not raised."""
+        """Send a projector command; see async_guarded for what is raised."""
         await self.async_guarded(self.coordinator.async_send, action, *args)
 
     async def async_guarded(self, call: Callable[..., Awaitable[None]], *args: Any) -> None:
-        """Run a coordinator call; a refusal is recorded, not raised.
+        """Run a coordinator call and raise a translated error for real failures.
 
-        The projector turning a command down is part of normal operation: it
-        is starting up or cooling, the lamp may not be switched yet, manual
-        control is locked, or it is switched off altogether. Raising would put
-        an error in the Home Assistant log for every such press. The outcome,
-        with the projector's own reason, is kept in the Last command sensor
-        instead and only logged at debug level.
+        Every outcome is kept in the Last command sensor, with the projector's
+        own reason. A projector that cannot be reached, refuses the command
+        outright or has manual control locked is raised as an error. A command
+        put off because the projector is starting up, cooling or in its lamp
+        switching lockout is not: that is normal cinema operation, nobody can
+        fix it, and raising would log an error for every such press. Those
+        are only logged at debug level; automations can check the Status and
+        Lamp switching lockout sensors first.
         """
         try:
             await call(*args)
         except NecError as err:
-            _LOGGER.debug("%s: command not carried out: %s", self.entity_id, err)
             self.coordinator.async_update_listeners()
+            error = command_error(err, self.coordinator.entry.title)
+            if error is None:
+                _LOGGER.debug("%s: command put off by the projector: %s", self.entity_id, err)
+                return
+            raise error from err

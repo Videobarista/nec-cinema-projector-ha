@@ -10,11 +10,16 @@ from homeassistant.components.media_player import (
     MediaPlayerState,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import DOMAIN
 from .coordinator import NecCinemaConfigEntry, NecCinemaCoordinator
 from .entity import NecCinemaEntity
+
+# The coordinator polls; commands share one connection and the client sends
+# one request at a time, so Home Assistant need not limit them itself.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
@@ -107,7 +112,11 @@ class NecProjectorMediaPlayer(NecCinemaEntity, MediaPlayerEntity):
         """Switch the input port."""
         code = self.coordinator.source_map.get(source)
         if code is None:
-            raise HomeAssistantError(f"Unknown source: {source}")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_source",
+                translation_placeholders={"source": source},
+            )
         await self.async_run_command("select_port", code)
 
     async def async_select_title(self, title: int) -> None:

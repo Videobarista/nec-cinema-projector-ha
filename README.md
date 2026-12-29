@@ -8,7 +8,7 @@
 [![Tests](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/tests.yml)
 [![Local only](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/local-only.yml/badge.svg?branch=main)](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/local-only.yml)
 [![IoT class](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FVideobarista%2Fnec-cinema-projector-ha%2Fmain%2Fcustom_components%2Fnec_cinema%2Fmanifest.json&query=%24.iot_class&label=IoT%20class&color=41BDF5)](#local-only)
-[![Quality scale: Bronze (aligned)](https://img.shields.io/badge/quality%20scale-bronze%20(aligned)-cd7f32.svg)](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
+[![Quality scale: Gold (aligned)](https://img.shields.io/badge/quality%20scale-Gold%20(aligned)-ffd700.svg)](#quality-scale)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Videobarista&repository=nec-cinema-projector-ha&category=integration)
@@ -25,7 +25,40 @@ Built from *Control Commands for Cinema Projector Series 2*, rev. 15.0 (document
 > This is an independent community project. It is **not affiliated with, endorsed by, sponsored by
 > or supported by** Sharp NEC Display Solutions, Sharp or NEC. See [Disclaimer](#disclaimer).
 
-## What you get
+## Supported devices
+
+| Model | Status |
+| --- | --- |
+| NC1200C | Tested. Everything in this README was confirmed against the head itself. |
+| NC900C-A | Tested, including both lamps, the lamp mode and the switching lockout. |
+| NC3200S, NC2000C, NC3240S-A, NC1040L-A, NC1440L-A, NC1100L-A | Should work, not tested. |
+| NC1000C, NC1001C+, NC1005C | Should work (dual lamp, like the NC900C-A), not tested. |
+| NC1700L, NC1201L-A, NC1205L-A+, NC1101L-A, NC1201L1-A | Should work, not tested. |
+| NC3541L, NC2001L+, NC2041L, NC1402L, NC1202L | Should work, not tested. |
+| NP-02HD, NP-42HD and the NC2402ML, NC2002ML, NC1802ML, NC2403ML, NC1803ML, NC2443ML, NC1843ML heads | Should work, not tested. |
+
+"Should work" means: built from the protocol document, which lists per model which commands
+it answers. A head in this list that behaves differently is worth an issue, with a debug log.
+
+Not supported: NEC installation and business projectors. They use another protocol on port
+7142, see the note at the top.
+
+The integration is written against rev. 15.0 of the protocol document, which covers NC900C-A
+through NC2443ML, NP-02HD and NP-42HD. Model dependent commands are chosen from the availability
+lists in that document, so the right ones are used without guessing:
+
+- lamp hours: `LAMP INFORMATION REQUEST 3` (235-31), falling back to `2` (037-2) on older heads;
+- lamp output: measured watts, amps and volts via `235-1` on the four heads that support it, a
+  setting percentage via `235-29` on all others;
+- model name: taken from the projector type in `SETTING REQUEST` (078-1), since several heads
+  answer the model name request with a family label such as "NC-Series";
+- temperatures: `PARTS COUNT` / `COMMON CURRENT STATUS` (305-1, 300-20) on newer heads, falling back
+  to `TEMPERATURE STATUS REQUEST 3` (078-204) on older ones;
+- lamp mode on dual lamp heads: `LAMP MODE SET` (098-246) is sent as `03H B1H`, like every other
+  setting command. Rev. 15.0 prints it as `03H B0H`, but that is the request: a head sent that only
+  reports its current mode and changes nothing.
+
+## Supported functions
 
 | Entity | Type | What it does |
 | --- | --- | --- |
@@ -53,26 +86,12 @@ Built from *Control Commands for Cinema Projector Series 2*, rev. 15.0 (document
 | Last seen | `sensor` | Timestamp of the last successful poll |
 | Last command | `sensor` | How the most recent command went, with the projector's own wording, the status it was in and the raw NAK code as attributes |
 | Temperature … | `sensor` | One per thermal sensor, discovered from the projector and named after it |
-| Light source | `binary_sensor` | Whether the lamp or laser is actually lit |
+| Light source lit | `binary_sensor` | Whether the lamp or laser is actually lit |
 | Lamp 1 lit / Lamp 2 lit | `binary_sensor` | Which lamp is lit, on dual lamp heads |
 | Projector error | `binary_sensor` | Problem class, with the messages as an attribute |
 | Test pattern | `binary_sensor` | Whether a test pattern is on screen |
 | Media block selected | `binary_sensor` | Whether the IMB/IMS port is the active input |
 | Control port | `binary_sensor` | Whether the projector answers |
-
-Lamp status is read from the projector, never assumed. If the head is unreachable the media player
-reports **off**, the control port sensor goes off, and the other entities go unavailable. A head
-that is busy, while warming up for instance, sometimes misses one answer; a single missed poll
-keeps the last state, so the projector only shows as off after two missed polls in a row.
-
-When Home Assistant stops, the integration stops polling and closes its connection to the
-projector.
-
-A projector switched off at the mains does not block Home Assistant either. The integration
-remembers what the projector reported the last time it answered: model, serial number, inputs,
-lamp and temperature sensors. After a restart it sets the projector up from that, shows it as off,
-and connects by itself as soon as the projector answers. Only a projector that has never answered
-since version 1.12.0 has to be reachable once before it can be set up.
 
 For a cooling bar, use **Cooling progress** rather than **Cooling remaining**. Gauge and bar cards
 default to a maximum of 100, so a five minute cool-down in seconds would sit at full until the last
@@ -80,9 +99,11 @@ default to a maximum of 100, so a five minute cool-down in seconds would sit at 
 Assistant restart halfway through cooling, because the integration remembers how long the last
 full cool-down took.
 
-## Actions
+### Actions
 
-All actions target the media player entity.
+All actions target the media player entity. A value out of range is refused before anything is
+sent; what happens when the projector does not carry the command out is described in
+[When a command is not carried out](#when-a-command-is-not-carried-out).
 
 - `nec_cinema.select_title` — pick an entry from the title list (0–99)
 - `nec_cinema.select_macro` — press a preset key (1–20)
@@ -107,8 +128,8 @@ data:
    the IP address of the projector head. Port 43728 and projector ID 0 (broadcast) suit virtually
    every single projector installation.
 
-In the integration options you can set the polling interval and, if you want, pre-fill or override
-macro names — see below.
+What the fields mean, the options and how to change the address later are described under
+[Configuration](#configuration).
 
 ### Found on the network
 
@@ -168,6 +189,71 @@ The integration needs Home Assistant 2025.10 or newer.
 
 Nothing is changed on the projector itself. A light control mode the integration set (for Start
 dark) is cleared by the projector the next time it enters standby.
+
+## Configuration
+
+### Setup form
+
+| Field | Default | What it is |
+| --- | --- | --- |
+| IP address | The first projector found | Address of the projector head on the control network. A host name works too. A fixed address or a DHCP reservation is recommended. |
+| Port | 43728 | TCP port of the cinema control protocol. Only change it if the projector was set to another port. |
+| Name | Cinema projector | Name of the device in Home Assistant. Left at the default, the model name is used. |
+| Projector ID | 0 | The ID set on the head. 0 addresses any head and suits a projector on its own network connection; only change it when several projectors share one control line. |
+
+The projector is contacted before anything is saved, so a wrong address is reported in the form.
+
+### Options
+
+Settings → Devices & services → **Sharp NEC Cinema Projector** → **Configure**:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| Polling interval | 10 s | How often the projector is polled, 2 to 300 seconds. Lamp hours, temperatures and errors are read every sixth poll. |
+| Preset (macro) keys | empty | Optional names for preset keys, as `1: Flat, 2: Scope`. Numbers 1 to 20; names written here win over learned ones (see [Macro names](#macro-names-are-learned-not-configured)). |
+
+Saving the options reloads the projector.
+
+### Changing the address
+
+Settings → Devices & services → **Sharp NEC Cinema Projector** → three dots next to the
+projector → **Reconfigure**. Enter the new IP address, port or projector ID. They are only saved
+once the head at the new address answers with the serial number of this projector, so all
+entities, their history and your automations stay. Another projector at that address is refused.
+
+A projector that gets a new address from DHCP is followed by itself, see
+[Found on the network](#found-on-the-network). A head that reports no serial number cannot be
+checked at a new address: remove it and add it again.
+
+## How data is updated
+
+The integration polls the projector over one connection that stays open, sending one request at a
+time:
+
+- Every 10 seconds (adjustable from 2 to 300 in the options): the running status, the light
+  control mode, douser and picture mute, the input, the current title and, on heads that report
+  it, the measured lamp power, current and voltage.
+- Every sixth poll as well: lamp hours and strikes, light output, active errors and temperatures.
+- After every command a refresh follows straight away, so the entities show the result. Commands
+  in quick succession share one refresh at the end of a one second cooldown.
+
+Lamp status is read from the projector, never assumed. A head that is busy, while warming up for
+instance, sometimes misses one answer; a single missed poll keeps the last state. After two missed
+polls in a row the media player reports **off**, the **Control port** sensor goes off and the
+other entities go unavailable. Losing the projector and getting it back are each logged once, at
+info level; the polls in between only at debug level.
+
+A projector switched off at the mains does not block Home Assistant either. The integration
+remembers what the projector reported the last time it answered: model, serial number, inputs,
+lamp and temperature sensors. After a restart it sets the projector up from that, shows it as off,
+and connects by itself as soon as the projector answers. If the projector then reports other
+capabilities, for instance after a board was swapped, the entry is reloaded to match. Only a
+projector that has never answered since version 1.12.0 has to be reachable once before it can be
+set up.
+
+Learned macro names, the Start dark choice and the length of the last full cool-down are kept in
+Home Assistant's storage, so they survive a restart. When Home Assistant stops, the integration
+stops polling and closes its connection to the projector.
 
 ## Macro names are learned, not configured
 
@@ -236,13 +322,35 @@ The NC900C-A and the NC1000C family run on two lamps, and treat them carefully:
   progress** follows the lockout instead, so a bar card shows the lamp cooling down here too. After
   powering off, these heads cool for about a minute, against about five on single lamp heads.
 
-## Seeing why a command was refused
+## When a command is not carried out
 
-A projector turning a command down is part of normal operation: it is still starting up or cooling,
-the lamp may not be switched yet, or it is switched off. So a refusal is **not** raised as an error
-and does not end up in the Home Assistant log (only in the debug log). The **Last command** sensor
-keeps the outcome instead, with the projector's own reason, the status it was in and the raw NAK
-code as attributes.
+The outcome of every command is kept in the **Last command** sensor, with the projector's own
+wording, the status it was in and the raw NAK code as attributes. Whether it is also raised as an
+error depends on why the command was not carried out:
+
+| Last command | What happened | Raised as an error |
+| --- | --- | --- |
+| `ok` | Accepted. | – |
+| `held` | Refused while the head starts up. A douser, picture mute or light command is applied once it runs. | No |
+| `skipped` | Not needed: sent while the projector shuts down, which closes the douser by itself. | No |
+| `busy` | The head is starting up, cooling or in its lamp switching lockout, and still refused after a few seconds of retrying. | No |
+| `locked` | Refused while running: manual control is locked, for instance by metadata or GPIO control. | Yes |
+| `refused` | The projector refuses the command itself, for instance a function this model does not have. | Yes |
+| `failed` | The projector does not answer, or its answer was broken. | Yes |
+
+An error shows in Home Assistant where the command was given, stops an automation at that step
+and is written to the log. That is what you want when someone has to look at the projector. A
+`busy` or `held` command is different: it is normal cinema operation, clears by itself and nobody
+can fix it, so raising it would fill the log with errors during every warm-up and cool-down. Those
+are only logged at debug level.
+
+So an automation should check the projector before it sends a command that depends on its state:
+wait for **Status** to be running before opening the douser, and for **Lamp switching lockout**
+to reach zero before switching the lamp on a dual lamp head. See [Examples](#examples). A step
+that may fail without consequence can carry `continue_on_error: true`.
+
+A value that cannot be used, such as a source or macro the projector does not have, is refused
+before anything is sent.
 
 A Markdown card can show the projector at a glance and the reason for a refusal for two minutes
 after it happened. Set the entity ids at the top to your own; the lamp lines only show on dual
@@ -306,25 +414,120 @@ For actual playback control, run the integration for your specific media block n
 combine them in a script. On NEC heads the usual show start is: select the macro or title (format,
 lens, port), open the douser, then start playback on the media block.
 
-## Tested against
+## Use cases
 
-Verified on an **NC1200C** and an **NC900C-A**: power, douser, light control, input selection, titles,
-errors and temperatures all confirmed against the head itself.
+- **A show start from one button.** Power on, wait until the head runs, pick the format with a
+  macro, open the douser and start playback through the integration of your media block.
+- **Pre-show checks without burning lamp hours.** With Start dark the projector powers up
+  without lighting, so you can check inputs and the media block first, then light the lamp with
+  the Light source switch.
+- **Between screenings.** Put the lamp out without cycling projector power and light it again
+  for the next show, from a dashboard, a script or a schedule.
+- **Keeping an eye on the booth.** Get a notification when the projector reports an error, and
+  follow lamp hours, strikes and temperatures over time.
+- **Dual lamp heads.** Run on the healthier lamp with Lamp mode until the other one is replaced.
+- **Temporary venues.** A festival or event screen controlled from a tablet, without the NEC
+  software or a TMS.
 
-Written against rev. 15.0 of the protocol document, which covers NC900C-A through NC2443ML,
-NP-02HD and NP-42HD. Model dependent commands are chosen from the availability lists in that
-document, so the right ones are used without guessing:
+## Examples
 
-- lamp hours: `LAMP INFORMATION REQUEST 3` (235-31), falling back to `2` (037-2) on older heads;
-- lamp output: measured watts, amps and volts via `235-1` on the four heads that support it, a
-  setting percentage via `235-29` on all others;
-- model name: taken from the projector type in `SETTING REQUEST` (078-1), since several heads
-  answer the model name request with a family label such as "NC-Series";
-- temperatures: `PARTS COUNT` / `COMMON CURRENT STATUS` (305-1, 300-20) on newer heads, falling back
-  to `TEMPERATURE STATUS REQUEST 3` (078-204) on older ones;
-- lamp mode on dual lamp heads: `LAMP MODE SET` (098-246) is sent as `03H B1H`, like every other
-  setting command. Rev. 15.0 prints it as `03H B0H`, but that is the request: a head sent that only
-  reports its current mode and changes nothing.
+The examples use a projector named NC1200C. Change the entity IDs to yours.
+
+### Show start
+
+A script that waits for the head to run before it opens the douser, so no command is put off:
+
+```yaml
+script:
+  show_start:
+    alias: Show start
+    sequence:
+      - action: media_player.turn_on
+        target:
+          entity_id: media_player.nc1200c
+      - wait_template: >
+          {{ states('sensor.nc1200c_status') in ['running_light_on', 'running_light_off'] }}
+        timeout: "00:10:00"
+        continue_on_timeout: false
+      - action: select.select_option
+        target:
+          entity_id: select.nc1200c_macro
+        data:
+          option: "2D Flat"
+      - action: cover.open_cover
+        target:
+          entity_id: cover.nc1200c_douser
+```
+
+### Lamp out between screenings, on a dual lamp head
+
+Waits for the switching lockout to run out before putting the lamp out:
+
+```yaml
+script:
+  lamp_out:
+    alias: Lamp out
+    sequence:
+      - wait_template: "{{ states('sensor.nc900c_a_lamp_switching_lockout') | int(0) == 0 }}"
+        timeout: "00:03:00"
+      - action: switch.turn_off
+        target:
+          entity_id: switch.nc900c_a_light_source
+```
+
+### Notify on a projector error
+
+```yaml
+automation:
+  - alias: Projector error
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.nc1200c_projector_error
+        to: "on"
+    actions:
+      - action: notify.notify
+        data:
+          title: Projector error
+          message: >
+            {{ state_attr('binary_sensor.nc1200c_projector_error', 'messages') | join(', ') }}
+```
+
+### Lamp due for replacement
+
+The projector reports the hour count at which it starts warning as an attribute:
+
+```yaml
+automation:
+  - alias: Lamp due for replacement
+    triggers:
+      - trigger: template
+        value_template: >
+          {% set hours = 'sensor.nc1200c_light_source_hours' %}
+          {{ state_attr(hours, 'warning_hours') is number
+             and states(hours) | float(0) >= state_attr(hours, 'warning_hours') }}
+    actions:
+      - action: notify.notify
+        data:
+          message: The projector lamp has reached its warning hours.
+```
+
+### Switch off at closing time
+
+```yaml
+automation:
+  - alias: Projector off at closing time
+    triggers:
+      - trigger: time
+        at: "01:30:00"
+    conditions:
+      - condition: state
+        entity_id: media_player.nc1200c
+        state: "on"
+    actions:
+      - action: media_player.turn_off
+        target:
+          entity_id: media_player.nc1200c
+```
 
 ## Known limitations
 
@@ -334,9 +537,9 @@ document, so the right ones are used without guessing:
 - The title list cannot be enumerated, only the current title is readable. Hence the macro naming
   in the options instead of a full list.
 - While the head is igniting, cooling or switching, it refuses commands with a NAK that clears by
-  itself. Those are retried for a few seconds. A douser or picture mute command refused while
-  the head is starting up is held and applied once it runs. One refused while it is shutting down
-  is dropped instead: the projector closes the douser by itself on the way to standby, and a
+  itself. Those are retried for a few seconds. A douser, picture mute or light command refused
+  while the head is starting up is held and applied once it runs. One refused while it is
+  shutting down is dropped instead: the projector closes the douser by itself on the way to standby, and a
   held "douser open" carried into standby would expose the DMD in an empty auditorium.
 - The projector answers `02H 03H` both while it is busy and when manual control is locked out, for
   instance because metadata or GPIO control is enabled. The integration tells the two apart by the
@@ -344,6 +547,53 @@ document, so the right ones are used without guessing:
   reported as such instead of suggesting you wait.
 - `PICTURE MUTE OFF` does nothing while the douser is closed — that is the projector's behaviour,
   not a bug in the integration.
+- The protocol has no playback commands and reports no lens position; see
+  [Media block](#media-block-ims--imb) and [Lens control](#lens-control).
+- A command put off because the projector is starting up, cooling or in its lamp switching
+  lockout is not raised as an error, see
+  [When a command is not carried out](#when-a-command-is-not-carried-out).
+- One entry is one projector head. A head that reports no serial number cannot be moved to
+  another address with Reconfigure.
+
+## Troubleshooting
+
+**The projector cannot be added: "No answer on the control port".** Check the IP address and that
+Home Assistant can reach TCP port 43728 on it: a firewall or VLAN in between is the usual cause.
+Some heads accept only one control connection at a time, so close the NEC service software or a
+TMS that is connected. Leave the projector ID at 0 unless you know the head has another one.
+
+**The projector is not in the list when adding it.** The search only covers the network Home
+Assistant itself is in. A projector in another VLAN or subnet cannot be found that way: type its
+address. If it is in the same network and still not listed, its MAC address may start differently;
+please open an issue with the first three pairs of it.
+
+**All entities are unavailable and the projector shows as off.** The projector does not answer:
+it is switched off at the mains, or the network to it is down. The **Control port** sensor shows
+this, and the log has one info line for it. The integration connects again by itself.
+
+**A button or switch does nothing.** Look at the **Last command** sensor: it says what happened and
+why, in the projector's words. `locked` means manual control is locked on the projector, for
+instance by metadata or GPIO control. On a dual lamp head, `busy` with a number of seconds is the
+lamp switching lockout.
+
+**An action reports an error.** The message says what went wrong: the projector does not answer,
+refused the command, or has manual control locked. See
+[When a command is not carried out](#when-a-command-is-not-carried-out).
+
+**Something else.** Turn on debug logging on the integration page (three dots → **Enable debug
+logging**), reproduce the problem and turn it off again: the log file then downloads, with every
+frame sent and received. The answer that carries the serial number is logged without its data. To
+log from the start, add this to `configuration.yaml`:
+
+```yaml
+logger:
+  logs:
+    custom_components.nec_cinema: debug
+```
+
+**Opening an issue.** Download the diagnostics on the device page (three dots → **Download
+diagnostics**) and attach them. They leave out the IP address, the MAC address and the serial
+number.
 
 ## Network security
 
@@ -402,20 +652,35 @@ is up to your Home Assistant settings.
 
 ## Quality scale
 
-This integration is aligned with the **Bronze** tier of the
-[Home Assistant integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/).
+**Quality scale: Gold (aligned).** The integration follows the Bronze, Silver and Gold rules of
+the [Home Assistant integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/).
 Home Assistant only grades integrations that ship with Home Assistant itself, so this is a
-self-assessment, not an official rating. The status per rule is recorded in
+self-assessment, not an official tier, recorded rule by rule in
 [`quality_scale.yaml`](custom_components/nec_cinema/quality_scale.yaml).
 
-One rule is deliberately not followed: *test-before-setup* asks an integration to hold back its
-setup while the device does not answer. A cinema projector switched off at the mains is a normal
-state, so a projector that answered before is set up from what it reported then and shown as off
-instead (see [What you get](#what-you-get)).
+Rules that do not apply are marked exempt there, each with the reason:
 
-Beyond Bronze, the Gold rules *discovery* and *discovery-update-info* are met as well: Home
-Assistant offers projectors it notices on the network, and one that is set up follows a new IP
-address (see [Found on the network](#found-on-the-network)).
+- *test-before-setup*: a cinema projector switched off at the mains is a normal state, so a
+  projector that answered before is set up from what it reported then and shown as off (see
+  [How data is updated](#how-data-is-updated)). The connection is tested in the config flow and
+  in Reconfigure instead.
+- *reauthentication-flow*: the cinema control protocol has no password.
+- *dynamic-devices* and *stale-devices*: one entry is one projector head; its device goes with the
+  entry.
+- *repair-issues*: there is nothing in Home Assistant for a user to repair. Faults of the projector
+  itself are shown by **Projector error**, and a new address is followed through discovery or
+  changed with Reconfigure.
+
+One rule is met with a deliberate choice: *action-exceptions*. A projector that does not answer,
+refuses a command or has manual control locked raises a translated error, and so does invalid
+input. A command the projector puts off because it is starting up, cooling or in its lamp
+switching lockout is recorded in **Last command** instead of raised; see
+[When a command is not carried out](#when-a-command-is-not-carried-out).
+
+The Tests workflow fails below 95 % line coverage. The suite covers the config flow, the search,
+discovery, Reconfigure, the options, setup with the projector on and off, every platform and
+action, the translated errors, diagnostics, every protocol command and that all traffic stays on
+the projector and Home Assistant's own network.
 
 ## Development
 
@@ -431,11 +696,12 @@ pytest
 
 ## Brand images
 
-`custom_components/nec_cinema/brand/` holds a plain, self-drawn projector icon.
-It is deliberately generic: the Sharp NEC marks belong to Sharp NEC Display
+`custom_components/nec_cinema/brand/` holds a plain, self-drawn projector icon,
+and nothing else: Home Assistant only accepts its own image files there. The
+icon is deliberately generic: the Sharp NEC marks belong to Sharp NEC Display
 Solutions and are not redistributed here. Replace those files with your own if
-you have the right to use a manufacturer's artwork; see `Brand/README.md` for
-the sizes.
+you have the right to use a manufacturer's artwork; see
+[`Brand/README.md`](Brand/README.md) for the file names and sizes.
 
 ## Disclaimer
 

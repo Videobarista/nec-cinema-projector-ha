@@ -10,6 +10,10 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .coordinator import NecCinemaConfigEntry, NecCinemaCoordinator
 from .entity import NecCinemaEntity
 
+# The coordinator polls; commands share one connection and the client sends
+# one request at a time, so Home Assistant need not limit them itself.
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -33,6 +37,8 @@ async def async_setup_entry(
 class NecLightOn(NecCinemaEntity, BinarySensorEntity):
     """Whether the lamp or laser light source is lit."""
 
+    _attr_device_class = BinarySensorDeviceClass.LIGHT
+
     def __init__(self, coordinator: NecCinemaCoordinator) -> None:
         """Initialise the sensor."""
         super().__init__(coordinator, "light_on")
@@ -45,6 +51,8 @@ class NecLightOn(NecCinemaEntity, BinarySensorEntity):
 
 class NecLampLit(NecCinemaEntity, BinarySensorEntity):
     """Whether one lamp of a dual lamp head is lit."""
+
+    _attr_device_class = BinarySensorDeviceClass.LIGHT
 
     def __init__(self, coordinator: NecCinemaCoordinator, lamp: int) -> None:
         """Initialise the sensor for lamp 1 or lamp 2."""

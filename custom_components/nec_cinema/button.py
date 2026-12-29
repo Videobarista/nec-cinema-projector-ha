@@ -10,6 +10,10 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .coordinator import NecCinemaConfigEntry, NecCinemaCoordinator
 from .entity import NecCinemaEntity
 
+# The coordinator polls; commands share one connection and the client sends
+# one request at a time, so Home Assistant need not limit them itself.
+PARALLEL_UPDATES = 0
+
 # LENS CONTROL (053.) DATA02: 03H drives the motor for 0.25 s towards plus,
 # FDH does the same towards minus. A short nudge per press is the useful
 # granularity for a button; the lens_control action covers longer runs.

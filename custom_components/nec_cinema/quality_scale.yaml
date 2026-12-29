@@ -1,15 +1,22 @@
 # Status against the Home Assistant integration quality scale.
 # https://developers.home-assistant.io/docs/core/integration-quality-scale/
 #
-# Custom integrations are not graded by Home Assistant; this file records how the
-# integration aligns with the Bronze tier. Higher tiers are not claimed.
+# Home Assistant only grades core integrations. This file records how this
+# custom integration aligns with the Bronze, Silver and Gold tiers; no
+# official tier is claimed. Platinum is not a goal.
 rules:
   # Bronze
-  action-setup: done
+  action-setup:
+    status: done
+    comment: The four actions are registered in async_setup as platform entity services.
   appropriate-polling:
     status: done
     comment: Polled every 10 seconds by default, adjustable in the options from 2 to 300.
-  brands: done
+  brands:
+    status: done
+    comment: >-
+      A self-drawn generic icon in brand/, and nothing else in that folder; the
+      Sharp NEC marks are not redistributed.
   common-modules: done
   config-flow-test-coverage: done
   config-flow: done
@@ -38,16 +45,63 @@ rules:
     comment: >-
       A cinema projector switched off at the mains is a normal state. A projector that
       answered before is set up from what it reported then and shown as off; only one that
-      has never answered keeps the entry waiting (ConfigEntryNotReady).
+      has never answered keeps the entry waiting (ConfigEntryNotReady, translated). The
+      connection is tested in the config flow and in Reconfigure.
   unique-config-entry: done
 
-  # Beyond Bronze: Gold rules met so far, recorded for reference (no tier claimed).
-  discovery-update-info:
+  # Silver
+  action-exceptions:
     status: done
     comment: >-
-      Home Assistant's network discovery recognises a projector that is set up by its MAC
-      address; one that got a new IP address from DHCP is followed once the head there
-      answers with the same serial number.
+      A projector that does not answer, refuses a command or has manual control locked
+      raises a translated HomeAssistantError; an unknown source or macro raises a
+      ServiceValidationError. A command the projector puts off because it is starting up,
+      cooling or in its lamp switching lockout is normal cinema operation that clears by
+      itself: it is recorded in the Last command sensor and logged at debug level instead,
+      so the log does not fill with errors nobody can act on. The README tells automations
+      to check the Status and Lamp switching lockout sensors first.
+  config-entry-unloading:
+    status: done
+    comment: The platforms are unloaded and the connection to the projector is closed.
+  docs-configuration-parameters:
+    status: done
+    comment: The polling interval and preset key options are described in the README (Configuration).
+  docs-installation-parameters:
+    status: done
+    comment: The fields of the setup form are described in the README (Configuration).
+  entity-unavailable:
+    status: done
+    comment: >-
+      Entities go unavailable while the projector does not answer. The media player shows
+      off instead, and the Control port, Last seen, Last command and Start dark entities stay
+      available to report exactly that.
+  integration-owner: done
+  log-when-unavailable:
+    status: done
+    comment: >-
+      Losing the projector and getting it back are each logged once at info level; the
+      polls in between only at debug level.
+  parallel-updates:
+    status: done
+    comment: >-
+      PARALLEL_UPDATES = 0 on every platform: the coordinator polls, and the client sends
+      one request at a time over its single connection.
+  reauthentication-flow:
+    status: exempt
+    comment: The cinema control protocol has no password or other credentials.
+  test-coverage:
+    status: done
+    comment: Above 95 %; the Tests workflow fails below that.
+
+  # Gold
+  devices:
+    status: done
+    comment: One device per projector, with manufacturer, model, serial number and MAC address.
+  diagnostics:
+    status: done
+    comment: >-
+      Entry, options, what the projector reported and its current state, with the IP
+      address, the MAC address and the serial number redacted.
   discovery:
     status: done
     comment: >-
@@ -55,3 +109,53 @@ rules:
       NC1200C). A device is only offered after it answers the cinema control protocol. As
       heads usually have a fixed IP address, which Home Assistant does not notice, the user
       step also searches Home Assistant's own network.
+  discovery-update-info:
+    status: done
+    comment: >-
+      Home Assistant's network discovery recognises a projector that is set up by its MAC
+      address; one that got a new IP address from DHCP is followed once the head there
+      answers with the same serial number.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: One entry is one projector head; it has no sub-devices that come and go.
+  entity-category: done
+  entity-device-class:
+    status: done
+    comment: >-
+      Light, problem and connectivity for the binary sensors, shutter for the douser, enum,
+      duration, timestamp, temperature, power, current and voltage for the sensors. Titles,
+      counts and percentages of lamp life or light output have no matching device class.
+  entity-disabled-by-default:
+    status: done
+    comment: The douser as a plain switch and the Forget learned macros button.
+  entity-translations:
+    status: done
+    comment: Every entity is named through a translation key (English and Dutch).
+  exception-translations:
+    status: done
+    comment: Every error raised to the user has a translation key.
+  icon-translations:
+    status: done
+    comment: Icons are set in icons.json, for entities and actions; none are set in code.
+  reconfiguration-flow:
+    status: done
+    comment: >-
+      Address, port and projector ID can be changed; they are only saved once the head at
+      the new address answers with the serial number of this projector.
+  repair-issues:
+    status: exempt
+    comment: >-
+      Nothing needs repairing by the user in Home Assistant. Faults of the projector itself
+      are shown by the Projector error sensor, a projector that does not answer is the
+      normal state of a head switched off at the mains, and a new address is followed
+      through discovery or changed with Reconfigure.
+  stale-devices:
+    status: exempt
+    comment: One device per entry, removed together with the entry.

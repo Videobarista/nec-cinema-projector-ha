@@ -29,6 +29,7 @@ from custom_components.nec_cinema.search import async_find_nec_devices
 from homeassistant.config_entries import SOURCE_DHCP, SOURCE_USER, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 from homeassistant.util import dt as dt_util
 
@@ -87,9 +88,12 @@ async def test_all_traffic_goes_to_the_projector(hass: HomeAssistant) -> None:
         for seconds in (10, 20, 30):
             async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
             await hass.async_block_till_done()
-        await hass.services.async_call(
-            "media_player", "turn_on", {"entity_id": "media_player.nc1200c"}, blocking=True
-        )
+        # The projector does not answer, which the action reports.
+        with pytest.raises(HomeAssistantError) as raised:
+            await hass.services.async_call(
+                "media_player", "turn_on", {"entity_id": "media_player.nc1200c"}, blocking=True
+            )
+        assert raised.value.translation_key == "not_reachable"
         assert await hass.config_entries.async_unload(entry.entry_id)
         assert set(recorder.targets) == {(HOST, PORT)}
 

@@ -1,0 +1,191 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "light_on": {
+        "default": "mdi:lightbulb-off-outline",
+        "state": {
+          "on": "mdi:lightbulb-on"
+        }
+      },
+      "lamp1_on": {
+        "default": "mdi:lightbulb-off-outline",
+        "state": {
+          "on": "mdi:lightbulb-on"
+        }
+      },
+      "lamp2_on": {
+        "default": "mdi:lightbulb-off-outline",
+        "state": {
+          "on": "mdi:lightbulb-on"
+        }
+      },
+      "test_pattern": {
+        "default": "mdi:grid-off",
+        "state": {
+          "on": "mdi:grid"
+        }
+      },
+      "imb_selected": {
+        "default": "mdi:server-off",
+        "state": {
+          "on": "mdi:server"
+        }
+      }
+    },
+    "button": {
+      "lens_zoom_plus": {
+        "default": "mdi:magnify-plus-outline"
+      },
+      "lens_zoom_minus": {
+        "default": "mdi:magnify-minus-outline"
+      },
+      "lens_focus_plus": {
+        "default": "mdi:image-filter-center-focus"
+      },
+      "lens_focus_minus": {
+        "default": "mdi:image-filter-center-focus-weak"
+      },
+      "lens_shift_h_plus": {
+        "default": "mdi:arrow-right-bold"
+      },
+      "lens_shift_h_minus": {
+        "default": "mdi:arrow-left-bold"
+      },
+      "lens_shift_v_plus": {
+        "default": "mdi:arrow-up-bold"
+      },
+      "lens_shift_v_minus": {
+        "default": "mdi:arrow-down-bold"
+      },
+      "forget_macros": {
+        "default": "mdi:delete-sweep-outline"
+      }
+    },
+    "cover": {
+      "douser": {
+        "default": "mdi:window-shutter",
+        "state": {
+          "open": "mdi:window-shutter-open"
+        }
+      }
+    },
+    "select": {
+      "macro": {
+        "default": "mdi:format-list-numbered"
+      },
+      "lamp_mode": {
+        "default": "mdi:lightbulb-group",
+        "state": {
+          "lamp1": "mdi:numeric-1-box-outline",
+          "lamp2": "mdi:numeric-2-box-outline"
+        }
+      }
+    },
+    "sensor": {
+      "process_status": {
+        "default": "mdi:projector",
+        "state": {
+          "standby": "mdi:power-standby",
+          "ignition": "mdi:flash",
+          "cooling": "mdi:fan",
+          "fan_stop_error": "mdi:fan-alert",
+          "light_error": "mdi:alert"
+        }
+      },
+      "light_hours": {
+        "default": "mdi:history"
+      },
+      "lamp1_hours": {
+        "default": "mdi:history"
+      },
+      "lamp2_hours": {
+        "default": "mdi:history"
+      },
+      "lamp_remaining": {
+        "default": "mdi:lightbulb-on-50"
+      },
+      "lamp1_remaining": {
+        "default": "mdi:lightbulb-on-50"
+      },
+      "lamp2_remaining": {
+        "default": "mdi:lightbulb-on-50"
+      },
+      "lamp_strikes": {
+        "default": "mdi:flash-outline"
+      },
+      "lamp1_strikes": {
+        "default": "mdi:flash-outline"
+      },
+      "lamp2_strikes": {
+        "default": "mdi:flash-outline"
+      },
+      "light_power": {
+        "default": "mdi:brightness-percent"
+      },
+      "cooling_progress": {
+        "default": "mdi:fan-clock"
+      },
+      "lamp_lockout": {
+        "default": "mdi:lock-clock"
+      },
+      "current_title": {
+        "default": "mdi:movie-open"
+      },
+      "errors": {
+        "default": "mdi:alert-circle-outline"
+      },
+      "last_command": {
+        "default": "mdi:console-line",
+        "state": {
+          "ok": "mdi:check-circle-outline",
+          "held": "mdi:pause-circle-outline",
+          "busy": "mdi:timer-sand",
+          "locked": "mdi:lock",
+          "refused": "mdi:close-circle-outline",
+          "failed": "mdi:lan-disconnect",
+          "skipped": "mdi:debug-step-over"
+        }
+      }
+    },
+    "switch": {
+      "light": {
+        "default": "mdi:lightbulb-off-outline",
+        "state": {
+          "on": "mdi:lightbulb-on"
+        }
+      },
+      "start_dark": {
+        "default": "mdi:weather-sunny",
+        "state": {
+          "on": "mdi:weather-night"
+        }
+      },
+      "picture_mute": {
+        "default": "mdi:monitor",
+        "state": {
+          "on": "mdi:monitor-off"
+        }
+      },
+      "douser_open": {
+        "default": "mdi:window-shutter",
+        "state": {
+          "on": "mdi:window-shutter-open"
+        }
+      }
+    }
+  },
+  "services": {
+    "select_title": {
+      "service": "mdi:movie-open"
+    },
+    "select_macro": {
+      "service": "mdi:format-list-numbered"
+    },
+    "picture_mute": {
+      "service": "mdi:monitor-off"
+    },
+    "lens_control": {
+      "service": "mdi:camera-iris"
+    }
+  }
+}
