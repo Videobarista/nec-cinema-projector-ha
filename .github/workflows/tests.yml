@@ -27,4 +27,5 @@ jobs:
         run: pip install -r requirements_test.txt
 
       - name: Run tests
-        run: pytest --cov --cov-report=term-missing
+        # Fails below 95 % line coverage (quality scale: test-coverage).
+        run: pytest --cov --cov-report=term-missing --cov-fail-under=95
