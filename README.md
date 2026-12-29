@@ -25,6 +25,10 @@ Built from *Control Commands for Cinema Projector Series 2*, rev. 15.0 (document
 > This is an independent community project. It is **not affiliated with, endorsed by, sponsored by
 > or supported by** Sharp NEC Display Solutions, Sharp or NEC. See [Disclaimer](#disclaimer).
 
+> If this integration is useful to you, please ⭐ star this repository. GitHub does not show how
+> many people use an integration, so stars are the only way to see that it is in use, and they
+> help other cinemas find it.
+
 ## Supported devices
 
 | Model | Status |
