@@ -492,6 +492,20 @@ def test_clean_device() -> None:
     odd = clean_device({**STORED_DEVICE, "lamp_output_kind": "volts"})
     assert odd is not None
     assert odd["lamp_output_kind"] is None
+    assert odd["lamp_output_known"] is False
+
+
+@pytest.mark.parametrize(("kind", "known"), [("watt", True), ("percent", True), (None, False)])
+def test_clean_device_from_before_1_18(kind: str | None, known: bool) -> None:
+    """A probe stored before 1.18 counts as settled only if it found a lamp output.
+
+    Finding none may have been a head whose lamp was off at the time.
+    """
+    old = {key: value for key, value in STORED_DEVICE.items() if key != "lamp_output_known"}
+    device = clean_device({**old, "lamp_output_kind": kind})
+    assert device is not None
+    assert device["lamp_output_kind"] == kind
+    assert device["lamp_output_known"] is known
 
 
 def test_parse_macros() -> None:

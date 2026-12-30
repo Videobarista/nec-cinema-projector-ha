@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -16,7 +17,7 @@ from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from .conftest import SERIAL, FakeDualLampProjector, FakeProjector
+from .conftest import SERIAL, STORAGE_KEY, STORED_DEVICE, FakeDualLampProjector, FakeProjector
 
 UNSUPPORTED = NecNakError("this model does not support the function", (0x00, 0x01))
 LOST = NecConnectionError("connection closed by projector")
@@ -548,3 +549,167 @@ async def test_unsupported_lamp_sensors_removed(
     await hass.async_block_till_done()
     assert registry.async_get_entity_id("sensor", DOMAIN, f"{SERIAL}_lamp_watt") is None
     assert registry.async_get_entity_id("sensor", DOMAIN, f"{SERIAL}_light_power")
+
+
+# ------------------------------------------------- lamp output, lamp off at setup
+
+BUSY = NecNakError("setting not possible right now", (0x02, 0x03))
+UNKNOWN_HEAD = (0x0C, 0x99, 0x0A)
+
+
+def _register(hass: HomeAssistant, entry: MockConfigEntry, key: str) -> None:
+    """Put a sensor in the registry, as an earlier version would have left it."""
+    entry.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create(
+        "sensor", DOMAIN, f"{SERIAL}_{key}", config_entry=entry
+    )
+
+
+def _registered(hass: HomeAssistant, key: str) -> bool:
+    """Whether a sensor is still in the registry."""
+    return er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{SERIAL}_{key}") is not None
+
+
+async def test_lamp_off_at_setup_keeps_the_light_output(
+    hass: HomeAssistant,
+    dual_projector: FakeDualLampProjector,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """A head refusing both lamp output requests with its lamp off keeps its sensor.
+
+    The refusal may only mean the lamp is off. Once the lamp is lit the head
+    answers, and the entry is reloaded so the Light output sensor works again.
+    """
+    dual_projector.light = False
+    dual_projector.light_power = AsyncMock(side_effect=UNSUPPORTED)
+    dual_projector.lamp_output = AsyncMock(side_effect=UNSUPPORTED)
+    _register(hass, mock_config_entry, "light_power")
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = mock_config_entry.runtime_data
+    assert coordinator.lamp_output_kind is None
+    assert coordinator.lamp_output_known is False
+    assert _registered(hass, "light_power")
+
+    # Lit now: the head answers, the entry reloads and the sensor is back.
+    dual_projector.light = True
+    del dual_projector.light_power
+    coordinator._poll_count = 0
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    coordinator = mock_config_entry.runtime_data
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    assert coordinator.lamp_output_kind == "percent"
+    assert coordinator.lamp_output_known is True
+    state = hass.states.get(_entity_id(hass, "sensor", "light_power"))
+    assert state is not None
+    assert state.state == "98.7"
+
+
+@pytest.mark.parametrize(("serial", "kind"), [(SERIAL, "percent"), ("OTHER", None)])
+async def test_lamp_off_at_setup_keeps_what_was_answered_before(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    projector: FakeProjector,
+    mock_config_entry: MockConfigEntry,
+    serial: str,
+    kind: str | None,
+) -> None:
+    """With the lamp off, the lamp output this same head answered last time is kept.
+
+    A stored answer of another head, by its serial number, is not used.
+    """
+    hass_storage[STORAGE_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORAGE_KEY,
+        "data": {
+            "device": {
+                **STORED_DEVICE,
+                "serial": serial,
+                "projector_type": list(UNKNOWN_HEAD),
+                "lamp_output_kind": "percent",
+                "lamp_output_known": True,
+            },
+        },
+    }
+    projector.projector_type = UNKNOWN_HEAD
+    projector.light = False
+    projector.lamp_output = AsyncMock(side_effect=UNSUPPORTED)
+    _register(hass, mock_config_entry, "light_power")
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = mock_config_entry.runtime_data
+    assert coordinator.lamp_output_kind == kind
+    assert coordinator.lamp_output_known is (kind is not None)
+    assert _registered(hass, "light_power")
+
+
+async def test_refused_with_the_lamp_lit_is_not_supported(
+    hass: HomeAssistant, projector: FakeProjector, mock_config_entry: MockConfigEntry
+) -> None:
+    """Both requests refused outright while the lamp is lit: the head has neither.
+
+    That is settled during setup, so the leftover sensors go without a reload.
+    """
+    projector.projector_type = UNKNOWN_HEAD
+    projector.lamp_output = AsyncMock(side_effect=UNSUPPORTED)
+    _register(hass, mock_config_entry, "light_power")
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    coordinator = mock_config_entry.runtime_data
+    assert coordinator.lamp_output_kind is None
+    assert coordinator.lamp_output_known is True
+    assert not _registered(hass, "light_power")
+    reload.assert_not_called()
+
+
+async def test_settled_later_as_not_supported(
+    hass: HomeAssistant, projector: FakeProjector, mock_config_entry: MockConfigEntry
+) -> None:
+    """Settling on "not supported" after setup removes the leftovers, no reload needed."""
+    projector.projector_type = UNKNOWN_HEAD
+    projector.light = False
+    projector.lamp_output = AsyncMock(side_effect=UNSUPPORTED)
+    _register(hass, mock_config_entry, "light_power")
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = mock_config_entry.runtime_data
+    assert _registered(hass, "light_power")
+
+    projector.light = True
+    coordinator._poll_count = 0
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        await coordinator.async_refresh()
+    assert coordinator.lamp_output_known is True
+    assert not _registered(hass, "light_power")
+    reload.assert_not_called()
+
+
+@pytest.mark.parametrize("refusal", [BUSY, NecError("short")])
+async def test_busy_with_the_lamp_lit_stays_undecided(
+    hass: HomeAssistant,
+    projector: FakeProjector,
+    mock_config_entry: MockConfigEntry,
+    refusal: Exception,
+) -> None:
+    """A head that is busy, or answers garbled, is asked again on a later poll."""
+    projector.projector_type = UNKNOWN_HEAD
+    projector.light_power = AsyncMock(side_effect=UNSUPPORTED)
+    projector.lamp_output = AsyncMock(side_effect=refusal)
+    _register(hass, mock_config_entry, "light_power")
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = mock_config_entry.runtime_data
+    assert coordinator.lamp_output_known is False
+    assert _registered(hass, "light_power")
+    asked = projector.lamp_output.await_count
+    coordinator._poll_count = 0
+    await coordinator.async_refresh()
+    assert projector.lamp_output.await_count == asked + 1

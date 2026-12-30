@@ -106,7 +106,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecCinemaConfigEntry) ->
         ) from err
 
     await coordinator.async_config_entry_first_refresh()
-    _remove_unsupported_lamp_sensors(hass, coordinator)
+    coordinator.remove_unsupported_lamp_sensors()
     _remove_retired_entities(hass, coordinator)
 
     entry.runtime_data = coordinator
@@ -129,31 +129,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecCinemaConfigEntry) ->
 
     entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _async_close_on_stop))
     return True
-
-
-def _remove_unsupported_lamp_sensors(
-    hass: HomeAssistant, coordinator: NecCinemaCoordinator
-) -> None:
-    """Drop lamp output sensors this head cannot feed.
-
-    Which lamp output command a head answers is decided at setup, so entities
-    left behind by an earlier version would otherwise sit in the UI forever
-    showing "unavailable".
-    """
-    keep = {
-        "percent": {"light_power"},
-        "watt": {"lamp_watt", "lamp_ampere", "lamp_volt"},
-    }.get(coordinator.lamp_output_kind or "", set())
-    stale = {"light_power", "lamp_watt", "lamp_ampere", "lamp_volt"} - keep
-
-    registry = er.async_get(hass)
-    for key in stale:
-        entity_id = registry.async_get_entity_id(
-            "sensor", DOMAIN, f"{coordinator.device_identifier}_{key}"
-        )
-        if entity_id:
-            _LOGGER.debug("removing unsupported entity %s", entity_id)
-            registry.async_remove(entity_id)
 
 
 def _remove_retired_entities(hass: HomeAssistant, coordinator: NecCinemaCoordinator) -> None:

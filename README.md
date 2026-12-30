@@ -1,5 +1,7 @@
 # Sharp NEC Cinema Projector for Home Assistant
 
+⭐ **Using or liking this integration? Give it a star on [GitHub](https://github.com/Videobarista/nec-cinema-projector-ha)**, it helps others find it.
+
 [![Release](https://img.shields.io/github/v/release/Videobarista/nec-cinema-projector-ha)](https://github.com/Videobarista/nec-cinema-projector-ha/releases)
 [![Ruff](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/ruff.yml/badge.svg?branch=main)](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/ruff.yml)
 [![hassfest](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/hassfest.yml/badge.svg?branch=main)](https://github.com/Videobarista/nec-cinema-projector-ha/actions/workflows/hassfest.yml)
@@ -12,7 +14,9 @@
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
+<!-- ha-marketplace:exclude-start -->
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Videobarista&repository=nec-cinema-projector-ha&category=integration)
+<!-- ha-marketplace:exclude-end -->
 
 Home Assistant custom integration for **Sharp NEC digital cinema projectors** (NC series, Series 2).
 It talks to the projector head over the documented cinema control protocol on **TCP port 43728** —
@@ -25,10 +29,6 @@ Built from *Control Commands for Cinema Projector Series 2*, rev. 15.0 (document
 
 > This is an independent community project. It is **not affiliated with, endorsed by, sponsored by
 > or supported by** Sharp NEC Display Solutions, Sharp or NEC. See [Disclaimer](#disclaimer).
-
-> If this integration is useful to you, please ⭐ star this repository. GitHub does not show how
-> many people use an integration, so stars are the only way to see that it is in use, and they
-> help other cinemas find it.
 
 ## Supported devices
 
@@ -125,11 +125,16 @@ data:
 
 ## Installation
 
-1. Use the **Open in HACS** button above, or add this repository by hand:
-   HACS → Custom repositories → paste the repository URL, category **Integration**.
-2. Install, restart Home Assistant.
-3. Settings → Devices & services → Add integration → **Sharp NEC Cinema Projector**.
-4. Your projector is already in the list if it was found on the network: confirm it. If not, type
+<!-- ha-marketplace:exclude-start -->
+Use the **Open in HACS** button above, or add this repository by hand: HACS → Custom
+repositories → paste the repository URL, category **Integration**. Install it and restart Home
+Assistant. To install without HACS, see [Manual](#manual) below.
+<!-- ha-marketplace:exclude-end -->
+
+To add a projector:
+
+1. Settings → Devices & services → Add integration → **Sharp NEC Cinema Projector**.
+2. Your projector is already in the list if it was found on the network: confirm it. If not, type
    the IP address of the projector head. Port 43728 and projector ID 0 (broadcast) suit virtually
    every single projector installation.
 
@@ -177,10 +182,12 @@ The prefix was confirmed on an NC1200C. If your head is not found while it is in
 as Home Assistant, it may use another prefix: add it by its IP address, and please open an issue
 with the first three pairs of its MAC address (shown on the device page under **Connections**).
 
+<!-- ha-marketplace:exclude-start -->
 ### Manual
 
 Copy `custom_components/nec_cinema` to the `custom_components` folder of your Home Assistant
-configuration, restart Home Assistant and continue with step 3 above.
+configuration, restart Home Assistant and add the projector as described above.
+<!-- ha-marketplace:exclude-end -->
 
 The integration needs Home Assistant 2025.10 or newer.
 
@@ -255,6 +262,12 @@ and connects by itself as soon as the projector answers. If the projector then r
 capabilities, for instance after a board was swapped, the entry is reloaded to match. Only a
 projector that has never answered since version 1.12.0 has to be reachable once before it can be
 set up.
+
+The lamp output sensors (Light output, or Lamp power, current and voltage) follow what the head
+answers. Some heads turn the lamp output request down while the lamp is off, which looks just like
+a head that does not support it. So a head that refuses with its lamp off keeps its sensors: the
+integration uses what that head answered before, or asks again the next time the lamp is lit and
+adds the sensor then. Only a head that refuses with its lamp lit loses them.
 
 Learned macro names, the Start dark choice and the length of the last full cool-down are kept in
 Home Assistant's storage, so they survive a restart. When Home Assistant stops, the integration

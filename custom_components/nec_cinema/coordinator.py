@@ -9,9 +9,10 @@ from datetime import datetime, timedelta
 import logging
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -142,6 +143,13 @@ def clean_device(device: Any) -> dict[str, Any] | None:
     except (TypeError, ValueError, IndexError, KeyError):
         return None
     output_kind = device.get("lamp_output_kind")
+    if output_kind in LAMP_OUTPUT_KINDS:
+        # Probes stored before 1.18 do not say whether the lamp output was
+        # settled. A kind they found came from an answer or the model list;
+        # none found may have been a lamp that was off, so that is asked again.
+        output_known = bool(device.get("lamp_output_known", output_kind is not None))
+    else:
+        output_kind, output_known = None, False
     return {
         "model": str(device.get("model") or "") or None,
         "serial": str(serial) if serial else None,
@@ -149,7 +157,8 @@ def clean_device(device: Any) -> dict[str, Any] | None:
         "model_subtype": clean_subtype,
         "legacy_lamp": bool(device.get("legacy_lamp")),
         "legacy_temps": bool(device.get("legacy_temps")),
-        "lamp_output_kind": output_kind if output_kind in LAMP_OUTPUT_KINDS else None,
+        "lamp_output_kind": output_kind,
+        "lamp_output_known": output_known,
         "lamp_details": bool(device.get("lamp_details")),
         "has_lamp2": bool(device.get("has_lamp2")),
         "has_lamp_mode": bool(device.get("has_lamp_mode")),
@@ -238,6 +247,9 @@ class NecCinemaCoordinator(DataUpdateCoordinator[ProjectorData]):
         self._legacy_lamp = False
         self._legacy_temps = False
         self.lamp_output_kind: str | None = None
+        # Whether lamp_output_kind is settled: from the model list, from an
+        # answer, or from a refusal of both commands while the lamp was lit.
+        self.lamp_output_known = False
         self.lamp_details = False
         self.has_lamp2 = False
         self.has_lamp_mode = False
@@ -368,6 +380,7 @@ class NecCinemaCoordinator(DataUpdateCoordinator[ProjectorData]):
         self._legacy_lamp = False
         self._legacy_temps = False
         self.lamp_output_kind = None
+        self.lamp_output_known = False
         self.lamp_details = False
         self.has_lamp2 = False
         self.has_lamp_mode = False
@@ -384,6 +397,7 @@ class NecCinemaCoordinator(DataUpdateCoordinator[ProjectorData]):
             "legacy_lamp": self._legacy_lamp,
             "legacy_temps": self._legacy_temps,
             "lamp_output_kind": self.lamp_output_kind,
+            "lamp_output_known": self.lamp_output_known,
             "lamp_details": self.lamp_details,
             "has_lamp2": self.has_lamp2,
             "has_lamp_mode": self.has_lamp_mode,
@@ -402,6 +416,7 @@ class NecCinemaCoordinator(DataUpdateCoordinator[ProjectorData]):
         self._legacy_lamp = device["legacy_lamp"]
         self._legacy_temps = device["legacy_temps"]
         self.lamp_output_kind = device["lamp_output_kind"]
+        self.lamp_output_known = device["lamp_output_known"]
         self.lamp_details = device["lamp_details"]
         self.has_lamp2 = device["has_lamp2"]
         self.has_lamp_mode = device["has_lamp_mode"]
@@ -661,37 +676,113 @@ class NecCinemaCoordinator(DataUpdateCoordinator[ProjectorData]):
     async def _probe_lamp_output(self) -> None:
         """Find out which lamp output command this head answers.
 
-        The document lists which models support which command, so use that
-        first. Probing is only a fallback for a head not in the lists, and must
-        not be trusted to distinguish "not supported" from "lamp is off".
+        The document lists the heads that report measured watts, so those need
+        no probing. Any other head is asked, percentage first. A head may refuse
+        both simply because its lamp is off, so a refusal proves nothing on its
+        own: then what this projector answered before is kept, and the question
+        is settled once the lamp is lit (see _settle_lamp_output). Until then no
+        lamp output sensor is removed.
         """
         if self.projector_type in LEGACY_LAMP_OUTPUT_TYPES:
             self.lamp_output_kind = "watt"
+            self.lamp_output_known = True
             return
 
-        try:
-            await self.projector.light_power()
-        except NecNakError as err:
-            # Refused: either not supported or the lamp is off. Try the other
-            # command below before deciding.
-            _LOGGER.debug("lamp power in percent refused: %s", err)
-        except NecConnectionError:
-            raise
-        except NecError as err:
-            _LOGGER.debug("lamp power probe failed: %s", err)
-            return
-        else:
-            self.lamp_output_kind = "percent"
+        kind, _refused = await self._ask_lamp_output()
+        if kind is not None:
+            self.lamp_output_kind = kind
+            self.lamp_output_known = True
             return
 
-        try:
-            await self.projector.lamp_output()
-        except NecConnectionError:
-            raise
-        except NecError as err:
-            _LOGGER.debug("no lamp output command supported: %s", err)
-        else:
-            self.lamp_output_kind = "watt"
+        earlier = self._device
+        kind_now = list(self.projector_type) if self.projector_type else None
+        if (
+            earlier is not None
+            and earlier.get("lamp_output_known")
+            and earlier.get("serial") == self.serial
+            and earlier.get("projector_type") == kind_now
+        ):
+            _LOGGER.debug("lamp output not answered; keeping what this head answered before")
+            self.lamp_output_kind = earlier.get("lamp_output_kind")
+            self.lamp_output_known = True
+
+    async def _ask_lamp_output(self) -> tuple[str | None, bool]:
+        """Ask the head for its lamp output, percentage first, then watts.
+
+        Return the kind that answered, if any, and whether both requests were
+        refused outright: with a NAK that does not clear by itself, rather than
+        one that means "busy", or an answer that could not be read.
+        """
+        refused = 0
+        for kind, request in (
+            ("percent", self.projector.light_power),
+            ("watt", self.projector.lamp_output),
+        ):
+            try:
+                await request()
+            except NecConnectionError:
+                raise
+            except NecNakError as err:
+                _LOGGER.debug("lamp output in %s refused: %s", kind, err)
+                if err.code not in TRANSIENT_NAK_CODES:
+                    refused += 1
+            except NecError as err:
+                _LOGGER.debug("lamp output probe failed: %s", err)
+                return None, False
+            else:
+                return kind, False
+        return None, refused == 2
+
+    async def _settle_lamp_output(self, data: ProjectorData) -> None:
+        """Ask for the lamp output again once the lamp is lit, if setup could not tell.
+
+        A head that refused both requests at setup, with nothing known about it
+        from before, is asked again on a housekeeping poll while its lamp is
+        lit. An answer settles it, and so does a refusal of both with the lamp
+        on. The result is remembered. Sensors that turn out to be unsupported
+        are removed; when a supported one is found after setup, the entry is
+        reloaded so its sensors are created.
+        """
+        if self.lamp_output_known or not data.light_on:
+            return
+        kind, refused = await self._ask_lamp_output()
+        if kind is None and not refused:
+            return
+        _LOGGER.debug("lamp output settled with the lamp lit: %s", kind or "not supported")
+        self.lamp_output_kind = kind
+        self.lamp_output_known = True
+        base = self._device if self._device is not None else self._device_info()
+        self._device = {**base, "lamp_output_kind": kind, "lamp_output_known": True}
+        self._save()
+        self.remove_unsupported_lamp_sensors()
+        if kind is not None and self.entry.state is ConfigEntryState.LOADED:
+            self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
+
+    @callback
+    def remove_unsupported_lamp_sensors(self) -> None:
+        """Drop lamp output sensors this head cannot feed.
+
+        Entities left behind by an earlier version would otherwise sit in the
+        UI forever showing "unavailable". Only done once it is known which lamp
+        output command the head answers: a head that refused both because its
+        lamp was off keeps its sensors.
+        """
+        if not self.lamp_output_known:
+            return
+        keep = {
+            "percent": {"light_power"},
+            "watt": {"lamp_watt", "lamp_ampere", "lamp_volt"},
+        }.get(self.lamp_output_kind or "", set())
+        stale = {"light_power", "lamp_watt", "lamp_ampere", "lamp_volt"} - keep
+
+        registry = er.async_get(self.hass)
+        for key in sorted(stale):
+            entity_id = registry.async_get_entity_id(
+                "sensor", DOMAIN, f"{self.device_identifier}_{key}"
+            )
+            if entity_id:
+                _LOGGER.debug("removing unsupported entity %s", entity_id)
+                registry.async_remove(entity_id)
 
     async def _probe_sources(self) -> None:
         """Build the source list from the installed terminals."""
@@ -891,6 +982,7 @@ class NecCinemaCoordinator(DataUpdateCoordinator[ProjectorData]):
 
     async def _poll_slow(self, data: ProjectorData) -> None:
         """Read the housekeeping values."""
+        await self._settle_lamp_output(data)
         try:
             if self._legacy_lamp:
                 data.light_hours = await self.projector.light_hours_legacy()

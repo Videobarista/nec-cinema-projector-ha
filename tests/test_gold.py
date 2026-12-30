@@ -499,3 +499,91 @@ def test_translations_complete() -> None:
     # holds the texts the references in strings.json point to.
     assert _load("translations/en.json") == resolve(strings)
     assert keys(_load("translations/nl.json")) == keys(strings)
+
+
+_REFERENCE = re.compile(r"\[%key:component::nec_cinema::(.+)%\]")
+
+
+def _duplicate_flow_texts(strings: dict[str, Any]) -> list[str]:
+    """Flow texts that appear twice, the way hassfest looks for them.
+
+    Within the config and options flows, a step description, a data field, a
+    data_description field, or an abort or error message that repeats an
+    earlier text of the same kind is a duplicate. The earlier one is the
+    original: config before options, the "user" step before other steps, then
+    alphabetical. A text that is already a reference does not count.
+    """
+    copies: dict[tuple[str, str], list[tuple[str, ...]]] = {}
+    for flow in ("config", "options"):
+        flow_strings = strings.get(flow, {})
+        for step_id, step in flow_strings.get("step", {}).items():
+            places = [
+                ("description", (flow, "step", step_id, "description"), step.get("description"))
+            ]
+            for kind in ("data", "data_description"):
+                places += [
+                    (kind, (flow, "step", step_id, kind, field), text)
+                    for field, text in step.get(kind, {}).items()
+                ]
+            for kind, path, text in places:
+                if text and not _REFERENCE.fullmatch(text):
+                    copies.setdefault((kind, text), []).append(path)
+        for kind in ("abort", "error"):
+            for key, text in flow_strings.get(kind, {}).items():
+                if not _REFERENCE.fullmatch(text):
+                    copies.setdefault(("message", text), []).append((flow, kind, key))
+
+    found = []
+    for paths in copies.values():
+        source, *duplicates = sorted(
+            paths, key=lambda path: (path[0] != "config", path[2] != "user", path)
+        )
+        found += [f"{'.'.join(path)} duplicates {'.'.join(source)}" for path in duplicates]
+    return found
+
+
+def test_no_duplicate_flow_texts() -> None:
+    """No config or options flow text is written out twice; repeats are references.
+
+    Hassfest warns about such duplicates, and the hassfest workflow fails on
+    warnings. A reference points only one level deep, to a written-out text.
+    """
+    strings = _load("strings.json")
+    assert _duplicate_flow_texts(strings) == []
+
+    def texts(data: dict[str, Any]) -> list[str]:
+        found = []
+        for value in data.values():
+            found += texts(value) if isinstance(value, dict) else [value]
+        return found
+
+    for text in texts(strings):
+        if ref := _REFERENCE.fullmatch(text):
+            target: Any = strings
+            for part in ref.group(1).split("::"):
+                target = target[part]
+            assert not _REFERENCE.fullmatch(target), text
+
+
+_HOST_REFERENCE = "[%key:component::nec_cinema::config::step::user::data::host%]"
+
+
+def test_duplicate_flow_texts_are_found() -> None:
+    """The duplicate check itself catches a repeated text, and names the original."""
+    strings = {
+        "config": {
+            "step": {
+                "user": {"data": {"host": "Host"}},
+                "reconfigure": {"data": {"host": "Host"}},
+            },
+            "abort": {"already_configured": "Already set up"},
+        },
+        "options": {
+            "step": {"init": {"data": {"host": _HOST_REFERENCE}}},
+            "error": {"cannot_connect": "Already set up"},
+        },
+    }
+    assert _duplicate_flow_texts(strings) == [
+        "config.step.reconfigure.data.host duplicates config.step.user.data.host",
+        "options.error.cannot_connect duplicates config.abort.already_configured",
+    ]

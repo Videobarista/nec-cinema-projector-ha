@@ -36,6 +36,7 @@ STORED_DEVICE: dict[str, Any] = {
     "legacy_lamp": True,
     "legacy_temps": True,
     "lamp_output_kind": "watt",
+    "lamp_output_known": True,
     "lamp_details": False,
     "has_lamp2": False,
     "has_lamp_mode": False,

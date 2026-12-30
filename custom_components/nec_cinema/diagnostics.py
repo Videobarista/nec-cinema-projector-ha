@@ -34,6 +34,7 @@ async def async_get_config_entry_diagnostics(
             "projector_type": coordinator.projector_type,
             "model_subtype": coordinator.model_subtype,
             "lamp_output_kind": coordinator.lamp_output_kind,
+            "lamp_output_known": coordinator.lamp_output_known,
             "sources": coordinator.source_map,
             "thermal_sensors": coordinator.thermal_names,
             "set_up_offline": coordinator.set_up_offline,
